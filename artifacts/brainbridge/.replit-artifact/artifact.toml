@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "BrainBridge Knowledge Continuity"
+description = "A production-oriented knowledge continuity SaaS for capturing organizational expertise, surfacing continuity risk, orchestrating transfers, and reusing verified knowledge with evidence-grounded AI."
+version = "1.0.0"
+id = "artifacts/brainbridge"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 26263
+
+[services.development]
+run = "pnpm --filter @workspace/brainbridge run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/brainbridge", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/brainbridge/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "26263"
+BASE_PATH = "/"
