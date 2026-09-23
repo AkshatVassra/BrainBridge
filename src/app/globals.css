@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: 42 32% 95%;
+    --foreground: 210 24% 17%;
+    --card: 45 35% 98%;
+    --card-foreground: 210 24% 17%;
+    --border: 39 17% 84%;
+    --input: 39 17% 78%;
+    --ring: 166 42% 35%;
+    --primary: 166 42% 35%;
+    --primary-foreground: 44 35% 97%;
+    --secondary: 36 29% 89%;
+    --secondary-foreground: 210 24% 17%;
+    --muted: 40 24% 91%;
+    --muted-foreground: 210 10% 47%;
+    --accent: 43 66% 63%;
+    --accent-foreground: 210 24% 17%;
+    --destructive: 4 64% 48%;
+    --destructive-foreground: 44 35% 97%;
+    --popover: 45 35% 98%;
+    --popover-foreground: 210 24% 17%;
+    --app-font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --app-font-mono: 'Space Mono', monospace;
+    --radius: 0.8rem;
+  }
+
+  .dark {
+    --background: 212 24% 13%;
+    --foreground: 42 32% 95%;
+    --card: 211 22% 17%;
+    --card-foreground: 42 32% 95%;
+    --border: 210 15% 27%;
+    --input: 210 15% 32%;
+    --ring: 166 42% 54%;
+    --primary: 166 42% 54%;
+    --primary-foreground: 212 24% 13%;
+    --secondary: 211 18% 24%;
+    --secondary-foreground: 42 32% 95%;
+    --muted: 211 18% 22%;
+    --muted-foreground: 210 12% 70%;
+    --accent: 43 66% 63%;
+    --accent-foreground: 212 24% 13%;
+    --destructive: 4 62% 58%;
+    --destructive-foreground: 212 24% 13%;
+    --popover: 211 22% 17%;
+    --popover-foreground: 42 32% 95%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+  html {
+    background: hsl(var(--background));
+  }
+  body {
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: var(--app-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button, a, input, select, textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 3px;
+  }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes draw-line {
+  from { transform: scaleX(0); transform-origin: left; }
+  to { transform: scaleX(1); transform-origin: left; }
+}
+
+.animate-rise {
+  animation: rise-in .45s cubic-bezier(.2,.8,.2,1) both;
+}
+
+.animate-line {
+  animation: draw-line .8s cubic-bezier(.2,.8,.2,1) both;
+}
+
+.delay-1 { animation-delay: 70ms; }
+.delay-2 { animation-delay: 140ms; }
+.delay-3 { animation-delay: 210ms; }
+.delay-4 { animation-delay: 280ms; }
+
+.signal-grid {
+  background-image: linear-gradient(to right, hsl(var(--border) / .28) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--border) / .28) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+.noise::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: .025;
+  z-index: 50;
+  background-color: currentColor;
+}
+
