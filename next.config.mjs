@@ -3,6 +3,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
+  serverExternalPackages: ['pg'],
   experimental: {
     optimizePackageImports: [
       'lucide-react',

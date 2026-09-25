@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getRisks } from '@/lib/data';
+import { getDbRisks } from '@/lib/db';
 
 export async function GET() {
-  return NextResponse.json(getRisks());
+  const risks = await getDbRisks();
+  return NextResponse.json(risks);
 }

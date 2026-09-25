@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getDashboardSummary } from '@/lib/data';
+import { getDbDashboardSummary } from '@/lib/db';
 
 export async function GET() {
-  const summary = getDashboardSummary();
+  const summary = await getDbDashboardSummary();
   return NextResponse.json(summary);
 }

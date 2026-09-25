@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getActivity } from '@/lib/data';
+import { getDbActivity } from '@/lib/db';
 
 export async function GET() {
-  return NextResponse.json(getActivity());
+  const activity = await getDbActivity();
+  return NextResponse.json(activity);
 }

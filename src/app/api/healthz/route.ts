@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
+import { checkDbConnection } from '@/lib/db';
 
 export async function GET() {
-  return NextResponse.json({ status: 'healthy' });
+  const dbConnected = await checkDbConnection();
+  return NextResponse.json({
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+    database: dbConnected ? 'connected' : 'memory_fallback',
+  });
 }

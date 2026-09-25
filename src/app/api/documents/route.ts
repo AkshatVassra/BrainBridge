@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getDocuments } from '@/lib/data';
+import { getDbDocuments } from '@/lib/db';
 
 export async function GET() {
-  return NextResponse.json(getDocuments());
+  const documents = await getDbDocuments();
+  return NextResponse.json(documents);
 }

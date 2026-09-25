@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addTransfer, getTransfers } from '@/lib/data';
+import { addDbTransfer, getDbTransfers } from '@/lib/db';
 
 export async function GET() {
-  return NextResponse.json(getTransfers());
+  const transfers = await getDbTransfers();
+  return NextResponse.json(transfers);
 }
 
 export async function POST(request: NextRequest) {
@@ -11,7 +12,7 @@ export async function POST(request: NextRequest) {
     if (!body.title || !body.successor) {
       return NextResponse.json({ error: 'Title and successor are required' }, { status: 400 });
     }
-    const transfer = addTransfer(body.title, body.successor);
+    const transfer = await addDbTransfer(body.title, body.successor);
     return NextResponse.json(transfer, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
