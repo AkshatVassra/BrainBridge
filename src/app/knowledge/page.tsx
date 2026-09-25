@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -21,13 +21,14 @@ import { useListKnowledge } from '@/hooks/use-api';
 export default function KnowledgePage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('All');
+  const deferredSearch = useDeferredValue(search);
 
   const params = useMemo(
     () => ({
-      query: search || undefined,
+      query: deferredSearch.trim() || undefined,
       status: status === 'All' ? undefined : (status as any),
     }),
-    [search, status]
+    [deferredSearch, status]
   );
 
   const knowledgeQuery = useListKnowledge(params);
@@ -101,7 +102,7 @@ export default function KnowledgePage() {
               href={`/knowledge/${item.id}`}
               key={item.id}
               data-testid={`row-knowledge-${item.id}`}
-              className="group grid gap-3 border-b border-[hsl(var(--border))] px-5 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.48)] md:grid-cols-[1.5fr_.75fr_.75fr_.65fr_auto] md:items-center md:gap-4"
+              className="group cv-auto grid gap-3 border-b border-[hsl(var(--border))] px-5 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.48)] md:grid-cols-[1.5fr_.75fr_.75fr_.65fr_auto] md:items-center md:gap-4"
             >
               <div className="flex items-start gap-3">
                 <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--primary)/.1)] text-[hsl(var(--primary))]">

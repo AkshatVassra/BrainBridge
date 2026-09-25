@@ -22,6 +22,8 @@ export const getHealthCheckQueryKey = () => ['health'];
 export function useHealthCheck() {
   return useQuery({
     queryKey: getHealthCheckQueryKey(),
+    staleTime: 10 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
     queryFn: async () => {
       const res = await fetch('/api/healthz');
       if (!res.ok) throw new Error('Health check failed');
