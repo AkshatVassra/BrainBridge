@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Link2,
@@ -15,7 +15,7 @@ import {
   Button,
   PageHeader,
 } from '@/components/common';
-import { useAskAssistant, type AskResult } from '@/hooks/use-api';
+import { useAskAssistant, useListKnowledge, type AskResult } from '@/hooks/use-api';
 
 export default function AssistantPage() {
   const ask = useAskAssistant();
@@ -24,9 +24,19 @@ export default function AssistantPage() {
   const [error, setError] = useState('');
   const [thread, setThread] = useState<({ question: string } & AskResult)[]>([]);
 
-  const submit = () => {
-    if (!question.trim()) return;
-    const asked = question;
+  const verified = useListKnowledge({ status: 'Verified' });
+  const suggestions = useMemo(
+    () =>
+      (verified.data ?? []).slice(0, 4).map((item, i) =>
+        [`How does ${item.title} work?`, `Who owns ${item.title}?`, `What are the exceptions in ${item.title}?`, `Walk me through ${item.title}.`][i % 4]
+      ),
+    [verified.data]
+  );
+
+  const submit = (override?: string) => {
+    const asked = (override ?? question).trim();
+    if (!asked || ask.isPending) return;
+    setQuestion(asked);
     ask.mutate(
       { data: { question: asked } },
       {
@@ -83,6 +93,11 @@ export default function AssistantPage() {
                   <p data-testid={threadIndex === 0 ? 'text-assistant-answer' : undefined} className="mt-4 whitespace-pre-line text-base leading-7">
                     {item.answer}
                   </p>
+                  {item.citationsHidden ? (
+                    <p data-testid={threadIndex === 0 ? 'text-citations-hidden' : undefined} className="mt-6 border-t border-[hsl(var(--border))] pt-4 text-xs text-[hsl(var(--muted-foreground))]">
+                      Citations are turned off in workspace settings.
+                    </p>
+                  ) : (
                   <div className="mt-6 border-t border-[hsl(var(--border))] pt-4">
                     <div className="flex items-center gap-2 text-xs font-bold">
                       <Link2 size={14} className="text-[hsl(var(--primary))]" /> Sources
@@ -118,6 +133,7 @@ export default function AssistantPage() {
                       Retrieval: {item.provider}
                     </div>
                   </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -131,6 +147,24 @@ export default function AssistantPage() {
               <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
                 Ask about a process, owner, system, or decision.
               </p>
+            </div>
+          )}
+
+          {suggestions.length > 0 && (
+            <div className="mt-5 flex flex-wrap gap-2" aria-label="Suggested questions">
+              {suggestions.map((text, i) => (
+                <button
+                  key={text}
+                  type="button"
+                  data-testid={`button-suggestion-${i}`}
+                  disabled={ask.isPending}
+                  onClick={() => submit(text)}
+                  className="card-hover rounded-full border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-1.5 text-xs font-semibold transition hover:border-[hsl(var(--primary)/.5)] hover:text-[hsl(var(--primary))] disabled:opacity-50"
+                >
+                  <Sparkles size={12} className="mr-1 inline" />
+                  {text}
+                </button>
+              ))}
             </div>
           )}
 
@@ -158,7 +192,7 @@ export default function AssistantPage() {
                 aria-label="Send question"
                 data-testid="button-send-assistant-question"
                 disabled={!question.trim() || ask.isPending}
-                onClick={submit}
+                onClick={() => submit()}
                 className="shrink-0"
               >
                 {ask.isPending ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
@@ -173,7 +207,7 @@ export default function AssistantPage() {
         </section>
 
         <aside className="space-y-5">
-          <div className="gradient-ink relative overflow-hidden rounded-2xl border border-[hsl(210_20%_28%)] p-6 text-[hsl(42_32%_95%)] shadow-[0_26px_54px_-26px_hsl(212_36%_12%/.95)]">
+          <div className="gradient-ink relative overflow-hidden rounded-2xl border border-[hsl(210_20%_28%)] dark:border-[hsl(var(--border))] p-6 text-[hsl(42_32%_95%)] shadow-[0_26px_54px_-26px_hsl(212_36%_12%/.95)]">
             <span
               className="pointer-events-none absolute -right-14 -top-16 size-44 rounded-full opacity-40 blur-2xl"
               style={{ background: 'radial-gradient(circle, hsl(43 80% 60% / .5), transparent 70%)' }}

@@ -57,11 +57,11 @@ export function Badge({
     neutral:
       'bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))] ring-[hsl(var(--border))]',
     teal: 'bg-[hsl(var(--primary)/.10)] text-[hsl(var(--primary))] ring-[hsl(var(--primary)/.20)]',
-    gold: 'bg-[hsl(var(--accent)/.20)] text-[hsl(30_72%_31%)] ring-[hsl(var(--accent)/.32)]',
+    gold: 'bg-[hsl(var(--accent)/.20)] text-[hsl(30_72%_31%)] dark:text-[hsl(40_90%_68%)] ring-[hsl(var(--accent)/.32)]',
     red: 'bg-[hsl(var(--destructive)/.10)] text-[hsl(var(--destructive))] ring-[hsl(var(--destructive)/.20)]',
-    blue: 'bg-[hsl(205_72%_47%/.12)] text-[hsl(205_72%_36%)] ring-[hsl(205_72%_47%/.22)]',
-    violet: 'bg-[hsl(262_58%_58%/.12)] text-[hsl(262_58%_44%)] ring-[hsl(262_58%_58%/.22)]',
-    green: 'bg-[hsl(158_56%_38%/.12)] text-[hsl(158_56%_28%)] ring-[hsl(158_56%_38%/.22)]',
+    blue: 'bg-[hsl(205_72%_47%/.12)] text-[hsl(205_72%_36%)] dark:text-[hsl(205_80%_70%)] ring-[hsl(205_72%_47%/.22)]',
+    violet: 'bg-[hsl(262_58%_58%/.12)] text-[hsl(262_58%_44%)] dark:text-[hsl(262_70%_76%)] ring-[hsl(262_58%_58%/.22)]',
+    green: 'bg-[hsl(158_56%_38%/.12)] text-[hsl(158_56%_28%)] dark:text-[hsl(158_55%_62%)] ring-[hsl(158_56%_38%/.22)]',
   };
   return (
     <span
@@ -232,7 +232,7 @@ export function Metric({
             className={cn(
               'mb-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
               trend >= 0
-                ? 'bg-[hsl(158_56%_38%/.12)] text-[hsl(158_56%_28%)]'
+                ? 'bg-[hsl(158_56%_38%/.12)] text-[hsl(158_56%_28%)] dark:text-[hsl(158_55%_62%)]'
                 : 'bg-[hsl(var(--destructive)/.12)] text-[hsl(var(--destructive))]'
             )}
           >

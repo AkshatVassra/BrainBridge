@@ -248,7 +248,7 @@ export default function TransfersPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="transfer-dialog-title"
-          className="fixed inset-0 z-50 grid place-items-center bg-[hsl(210_24%_17%/.42)] p-4"
+          className="fixed inset-0 z-50 grid place-items-center bg-[hsl(var(--overlay)/.42)] p-4"
         >
           <div className="w-full max-w-md rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 shadow-2xl animate-rise">
             <div className="flex items-start justify-between">

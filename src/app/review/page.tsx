@@ -34,6 +34,7 @@ export default function ReviewPage() {
   const session = useSession();
   const me = session.data?.user;
   const canReview = !!me && ['Reviewer', 'Manager', 'Admin'].includes(me.role);
+  const requireNote = !!session.data?.settings?.requireReviewNote;
   const pending = items.filter((item) => !decisions[item.id]).length;
 
   const decide = (id: string, decision: string, label: string) =>
@@ -109,7 +110,7 @@ export default function ReviewPage() {
             >
               <div className="flex flex-col justify-between gap-4 sm:flex-row">
                 <div className="flex gap-4">
-                  <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[hsl(var(--accent)/.2)] text-[hsl(35_48%_32%)]">
+                  <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[hsl(var(--accent)/.2)] text-[hsl(35_48%_32%)] dark:text-[hsl(40_90%_68%)]">
                     <Sparkles size={19} />
                   </div>
                   <div>
@@ -195,6 +196,12 @@ export default function ReviewPage() {
                 </div>
               ) : (
                 <div className="mt-5 flex flex-wrap gap-2 border-t border-[hsl(var(--border))] pt-4">
+                  {item.reviewNote && (
+                    <div data-testid={`text-review-note-${item.id}`} className="w-full rounded-lg bg-[hsl(var(--muted))] px-3 py-2 text-xs">
+                      <span className="font-mono text-[10px] uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">Reviewer note</span>
+                      <div className="mt-1 text-[hsl(var(--foreground))]">{item.reviewNote}</div>
+                    </div>
+                  )}
                   {!canReview || item.ownerId === me?.id ? (
                     <div className="w-full text-xs text-[hsl(var(--muted-foreground))]">
                       {item.ownerId === me?.id
@@ -203,8 +210,9 @@ export default function ReviewPage() {
                     </div>
                   ) : (
                     <input
-                      aria-label="Review note"
-                      placeholder="Optional note for the author"
+                      aria-label={requireNote ? 'Note (required to reject or request changes)' : 'Review note'}
+                      data-testid={`input-review-note-${item.id}`}
+                      placeholder={requireNote ? 'Note (required to reject or request changes)' : 'Optional note for the author'}
                       value={notes[item.id] ?? ''}
                       onChange={(e) => setNotes({ ...notes, [item.id]: e.target.value })}
                       className="h-10 w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 text-sm"
@@ -220,7 +228,7 @@ export default function ReviewPage() {
                   <Button
                     variant="secondary"
                     data-testid={`button-request-changes-${item.id}`}
-                    disabled={review.isPending || !canReview || item.ownerId === me?.id}
+                    disabled={review.isPending || !canReview || item.ownerId === me?.id || (requireNote && !(notes[item.id] ?? '').trim())}
                     onClick={() => decide(item.id, 'request_changes', 'Changes requested')}
                   >
                     <RefreshCw size={15} /> Request changes
@@ -228,7 +236,7 @@ export default function ReviewPage() {
                   <Button
                     variant="ghost"
                     data-testid={`button-reject-${item.id}`}
-                    disabled={review.isPending || !canReview || item.ownerId === me?.id}
+                    disabled={review.isPending || !canReview || item.ownerId === me?.id || (requireNote && !(notes[item.id] ?? '').trim())}
                     onClick={() => decide(item.id, 'reject', 'Rejected')}
                   >
                     Reject

@@ -9,6 +9,7 @@ import {
   FileCheck2,
   Gauge,
   Layers3,
+  Check,
   Plus,
 } from 'lucide-react';
 import {
@@ -23,15 +24,160 @@ import {
   useListActivity,
   useListRisks,
   useListTransfers,
+  useSession,
 } from '@/hooks/use-api';
 import { productLoop } from '@/lib/workflow';
 import { cn } from '@/lib/utils';
+
+function plural(n: number, one: string, many = `${one}s`) {
+  const safe = Number.isFinite(n) ? n : 0;
+  return `${safe} ${safe === 1 ? one : many}`;
+}
+
+function pct(part?: number, whole?: number) {
+  if (!whole || !Number.isFinite(whole) || !Number.isFinite(part ?? NaN)) return 0;
+  return Math.max(0, Math.min(100, Math.round(((part ?? 0) / whole) * 100)));
+}
+
+function EmptyLine({ text, href, cta, testId }: { text: string; href: string; cta: string; testId: string }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--muted)/.4)] px-4 py-3 text-xs text-[hsl(var(--muted-foreground))]">
+      <span>{text}</span>
+      <Link href={href} data-testid={testId} className="font-bold text-[hsl(var(--primary))] hover:underline">
+        {cta} <ArrowRight className="ml-0.5 inline" size={12} />
+      </Link>
+    </div>
+  );
+}
+
+type Onboarding = {
+  steps: { key: string; title: string; detail: string; href: string; done: boolean }[];
+  completed: number;
+  total: number;
+  done: boolean;
+};
+
+function GettingStarted({ onboarding, orgId }: { onboarding: Onboarding; orgId?: string }) {
+  const storageKey = `bb-onboarding-hidden${orgId ? `:${orgId}` : ''}`;
+  const [hidden, setHidden] = React.useState(true);
+  React.useEffect(() => {
+    try {
+      setHidden(window.localStorage.getItem(storageKey) === '1');
+    } catch {
+      setHidden(false);
+    }
+  }, [storageKey]);
+
+  if (onboarding.done || hidden) return null;
+  const total = onboarding.total || onboarding.steps.length;
+  const completed = onboarding.completed ?? onboarding.steps.filter((s) => s.done).length;
+  const progress = pct(completed, total);
+  const nextIndex = onboarding.steps.findIndex((s) => !s.done);
+
+  const hide = () => {
+    try {
+      window.localStorage.setItem(storageKey, '1');
+    } catch {}
+    setHidden(true);
+  };
+
+  return (
+    <section
+      data-testid="card-onboarding"
+      className="card-pop animate-rise mb-7 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 sm:p-6"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--primary))]">
+            Getting started
+          </div>
+          <h2 className="mt-1 font-bold">Set up continuity in {total} steps</h2>
+          <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+            {completed} of {total} complete
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={hide}
+          data-testid="button-hide-onboarding"
+          className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]"
+        >
+          Hide
+        </button>
+      </div>
+      <div
+        className="mt-4 h-1.5 overflow-hidden rounded-full bg-[hsl(var(--muted))]"
+        role="progressbar"
+        aria-label="Setup progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+      >
+        <div className="gradient-primary h-full rounded-full transition-all duration-700" style={{ width: `${progress}%` }} />
+      </div>
+      <ol className="mt-5 grid gap-2 md:grid-cols-2">
+        {onboarding.steps.map((step, index) => {
+          const isNext = index === nextIndex;
+          return (
+            <li key={step.key} data-testid={`onboarding-step-${step.key}`}>
+              <Link
+                href={step.href}
+                data-testid={`link-onboarding-${step.key}`}
+                className={cn(
+                  'group flex items-center gap-3 rounded-xl border px-3 py-2.5 transition',
+                  isNext
+                    ? 'border-[hsl(var(--primary)/.4)] bg-[hsl(var(--primary-soft))]'
+                    : 'border-transparent hover:bg-[hsl(var(--muted)/.6)]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'grid size-6 shrink-0 place-items-center rounded-full font-mono text-[10px] font-bold',
+                    step.done
+                      ? 'bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]'
+                      : 'border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]'
+                  )}
+                >
+                  {step.done ? <Check size={13} /> : index + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={cn(
+                      'block truncate text-sm font-semibold',
+                      step.done && 'text-[hsl(var(--muted-foreground))] line-through'
+                    )}
+                  >
+                    {step.title}
+                  </span>
+                  <span className="block truncate text-xs text-[hsl(var(--muted-foreground))]">{step.detail}</span>
+                </span>
+                {isNext ? (
+                  <span className="gradient-primary inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[hsl(var(--primary-foreground))]">
+                    Next <ArrowRight size={12} />
+                  </span>
+                ) : (
+                  !step.done && (
+                    <ArrowRight
+                      size={14}
+                      className="shrink-0 text-[hsl(var(--muted-foreground))] transition group-hover:translate-x-1"
+                    />
+                  )
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
 
 export default function DashboardPage() {
   const summaryQuery = useGetDashboardSummary();
   const risksQuery = useListRisks();
   const transfersQuery = useListTransfers();
   const activityQuery = useListActivity();
+  const sessionQuery = useSession();
 
   const summary = summaryQuery.data;
   const risks = risksQuery.data ?? [];
@@ -80,6 +226,10 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {summary?.onboarding && !summary.onboarding.done && (
+        <GettingStarted onboarding={summary.onboarding} orgId={sessionQuery.data?.org?.id} />
+      )}
+
       {summaryQuery.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
@@ -105,23 +255,21 @@ export default function DashboardPage() {
           <Metric
             label="Knowledge captured"
             value={summary?.items ?? 0}
-            detail={`${summary?.areas ?? 0} areas represented`}
+            detail={`${plural(summary?.areas ?? 0, 'area')} represented`}
             icon={Layers3}
             tone="blue"
           />
           <Metric
             label="Verified signal"
             value={summary?.verified ?? 0}
-            detail={`${
-              summary?.items ? Math.round((summary.verified / summary.items) * 100) : 0
-            }% of repository is trusted`}
+            detail={summary?.items ? `${pct(summary.verified, summary.items)}% of the repository is trusted` : 'Nothing to verify yet'}
             icon={BadgeCheck}
             tone="gold"
           />
           <Metric
             label="Critical risks"
             value={summary?.criticalRisks ?? 0}
-            detail={`${summary?.activeTransfers ?? 0} active transfers in motion`}
+            detail={`${plural(summary?.activeTransfers ?? 0, 'active transfer')} in motion`}
             icon={AlertTriangle}
             tone="red"
           />
@@ -170,7 +318,7 @@ export default function DashboardPage() {
                       'grid size-9 shrink-0 place-items-center rounded-lg font-mono text-xs font-bold',
                       risk.level.toLowerCase().includes('critical')
                         ? 'bg-[hsl(var(--destructive)/.11)] text-[hsl(var(--destructive))]'
-                        : 'bg-[hsl(var(--accent)/.2)] text-[hsl(35_48%_32%)]'
+                        : 'bg-[hsl(var(--accent)/.2)] text-[hsl(var(--foreground))]'
                     )}
                   >
                     {String(index + 1).padStart(2, '0')}
@@ -198,13 +346,18 @@ export default function DashboardPage() {
               ))
             ) : (
               <div className="p-5">
-                <QueryMessage />
+                <EmptyLine
+                  text="No continuity risks yet. Capture knowledge to start scoring concentration."
+                  href="/interview"
+                  cta="Capture knowledge"
+                  testId="link-empty-risks"
+                />
               </div>
             )}
           </div>
         </section>
 
-        <section className="gradient-ink animate-rise delay-2 relative overflow-hidden rounded-2xl border border-[hsl(210_20%_28%)] p-6 text-[hsl(42_32%_95%)] shadow-[0_26px_54px_-26px_hsl(212_36%_12%/.95)]">
+        <section className="gradient-ink animate-rise delay-2 relative overflow-hidden rounded-2xl border border-[hsl(210_20%_28%)] dark:border-[hsl(var(--border))] p-6 text-[hsl(42_32%_95%)] shadow-[0_26px_54px_-26px_hsl(212_36%_12%/.95)]">
           <span
             className="pointer-events-none absolute -right-16 -top-20 size-52 rounded-full opacity-40 blur-2xl"
             style={{ background: 'radial-gradient(circle, hsl(43 80% 60% / .55), transparent 70%)' }}
@@ -219,7 +372,7 @@ export default function DashboardPage() {
                 {summary?.reviewCount ?? 0}
               </h2>
               <p className="mt-2 text-sm leading-5 text-[hsl(42_20%_76%)]">
-                drafts need a human signal before they become reusable.
+                {(summary?.reviewCount ?? 0) === 1 ? 'draft needs' : 'drafts need'} a human signal before they become reusable.
               </p>
             </div>
             <div className="gradient-primary rounded-xl p-3 shadow-[0_12px_26px_-12px_hsl(var(--primary)/.9)]">
@@ -230,16 +383,14 @@ export default function DashboardPage() {
             <div
               className="gradient-accent h-full origin-left animate-line rounded-full"
               style={{
-                width: `${
-                  summary?.items ? Math.round((summary.verified / summary.items) * 100) : 0
-                }%`,
+                width: `${pct(summary?.verified, summary?.items)}%`,
               }}
             />
           </div>
           <div className="relative mt-2 flex justify-between font-mono text-[10px] text-[hsl(42_20%_66%)]">
             <span>{summary?.verified ?? 0} verified in the repository</span>
             <span>
-              {summary?.items ? Math.round((summary.verified / summary.items) * 100) : 0}%
+              {pct(summary?.verified, summary?.items)}%
             </span>
           </div>
           <Link
@@ -272,6 +423,8 @@ export default function DashboardPage() {
           <div className="mt-5 space-y-4">
             {transfersQuery.isLoading ? (
               <LoadingRows count={2} />
+            ) : transfersQuery.isError ? (
+              <QueryMessage error onRetry={() => transfersQuery.refetch()} />
             ) : transfers.length ? (
               transfers.slice(0, 3).map((transfer) => (
                 <div key={transfer.id} data-testid={`row-transfer-${transfer.id}`}>
@@ -288,7 +441,12 @@ export default function DashboardPage() {
                 </div>
               ))
             ) : (
-              <QueryMessage />
+              <EmptyLine
+                text="No transfers yet. Pair an expert with a successor."
+                href="/transfers"
+                cta="Plan a transfer"
+                testId="link-empty-transfers"
+              />
             )}
           </div>
         </section>
@@ -324,7 +482,7 @@ export default function DashboardPage() {
                         ? 'bg-[hsl(var(--accent))]'
                         : item.tone === 'success'
                         ? 'bg-[hsl(var(--primary))]'
-                        : 'bg-[hsl(205_49%_58%)]'
+                        : 'bg-[hsl(var(--info))]'
                     )}
                   />
                   <div className="min-w-0 flex-1">
@@ -339,7 +497,12 @@ export default function DashboardPage() {
                 </div>
               ))
             ) : (
-              <QueryMessage />
+              <EmptyLine
+                text="No activity yet. Your first interview will appear here."
+                href="/interview"
+                cta="Start an interview"
+                testId="link-empty-activity"
+              />
             )}
           </div>
         </section>

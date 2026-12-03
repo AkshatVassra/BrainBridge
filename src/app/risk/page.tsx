@@ -66,7 +66,7 @@ export default function RiskPage() {
                       risk.level.toLowerCase().includes('critical')
                         ? 'bg-[hsl(var(--destructive)/.1)] text-[hsl(var(--destructive))]'
                         : risk.level.toLowerCase().includes('high')
-                        ? 'bg-[hsl(var(--accent)/.2)] text-[hsl(35_48%_32%)]'
+                        ? 'bg-[hsl(var(--accent)/.2)] text-[hsl(35_48%_32%)] dark:text-[hsl(40_90%_68%)]'
                         : 'bg-[hsl(var(--primary)/.1)] text-[hsl(var(--primary))]'
                     )}
                   >

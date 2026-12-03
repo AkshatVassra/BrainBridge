@@ -12,6 +12,10 @@ import {
   FileText,
   History,
   Link2,
+  Paperclip,
+  RotateCcw,
+  Send,
+  Archive,
 } from 'lucide-react';
 import {
   Badge,
@@ -19,7 +23,15 @@ import {
   LoadingRows,
   QueryMessage,
 } from '@/components/common';
-import { useGetKnowledge } from '@/hooks/use-api';
+import {
+  useGetKnowledge,
+  useListDocuments,
+  useReviewKnowledge,
+  useSession,
+  useUpdateDocument,
+} from '@/hooks/use-api';
+
+const REVIEWER_ROLES = ['Reviewer', 'Manager', 'Admin'];
 
 export default function KnowledgeDetailPage() {
   const params = useParams<{ id: string }>();
@@ -27,6 +39,49 @@ export default function KnowledgeDetailPage() {
   const id = params?.id ?? '';
   const query = useGetKnowledge(id);
   const item = query.data;
+  const session = useSession();
+  const docs = useListDocuments();
+  const review = useReviewKnowledge();
+  const attach = useUpdateDocument();
+  const [attachId, setAttachId] = React.useState('');
+  const [notice, setNotice] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [copied, setCopied] = React.useState(false);
+
+  const user = session.data?.user;
+  const isReviewer = !!user && REVIEWER_ROLES.includes(user.role);
+  const isOwner = !!user && !!item && user.id === item.ownerId;
+  const linkedDocIds = new Set(item?.documents?.map((d) => d.id) ?? []);
+  const attachable = (docs.data ?? []).filter((d) => !linkedDocIds.has(d.id));
+
+  const decide = (decision: string, label: string) => {
+    if (!item) return;
+    setNotice('');
+    setError('');
+    review.mutate(
+      { id: item.id, decision },
+      {
+        onSuccess: (res) => setNotice(`${label}. Status is now ${res?.status ?? 'updated'}.`),
+        onError: (e) => setError(e.message),
+      }
+    );
+  };
+
+  const onAttach = () => {
+    if (!item || !attachId) return;
+    setNotice('');
+    setError('');
+    attach.mutate(
+      { id: attachId, link: item.id },
+      {
+        onSuccess: () => {
+          setNotice('Document attached as evidence.');
+          setAttachId('');
+        },
+        onError: (e) => setError(e.message),
+      }
+    );
+  };
 
   return (
     <div>
@@ -47,7 +102,7 @@ export default function KnowledgeDetailPage() {
             <main>
               <div className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 sm:p-8">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={item.status === 'Verified' ? 'teal' : 'gold'}>
+                  <Badge tone={item.status === 'Verified' ? 'teal' : item.status === 'Rejected' || item.status === 'Archived' ? 'neutral' : 'gold'}>
                     {item.status === 'Verified' ? <BadgeCheck size={12} /> : <Clock3 size={12} />}
                     {item.status}
                   </Badge>
@@ -85,7 +140,7 @@ export default function KnowledgeDetailPage() {
                   <div className="mt-5 rounded-lg bg-[hsl(var(--accent)/.15)] p-3 text-xs">Reviewer note: {item.reviewNote}</div>
                 )}
                 <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[hsl(var(--border))] pt-5">
-                  <div className="grid size-8 place-items-center rounded-full bg-[hsl(211_21%_26%)] text-xs font-bold text-[hsl(var(--primary-foreground))]">
+                  <div className="grid size-8 place-items-center rounded-full bg-[hsl(var(--foreground))] text-xs font-bold text-[hsl(var(--background))]">
                     {item.owner
                       .split(' ')
                       .map((part) => part[0])
@@ -147,6 +202,69 @@ export default function KnowledgeDetailPage() {
                   </div>
                 </div>
               </div>
+
+              <div className="card-pop mt-5 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6" data-testid="section-evidence">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Paperclip size={17} className="text-[hsl(var(--primary))]" />
+                    <h2 className="font-bold">Evidence</h2>
+                  </div>
+                  <span className="font-mono text-[10px] uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">
+                    {item.documents?.length ?? 0} linked
+                  </span>
+                </div>
+                {item.documents?.length ? (
+                  <ul className="mt-4 divide-y divide-[hsl(var(--border))] rounded-xl border border-[hsl(var(--border))]">
+                    {item.documents.map((d) => (
+                      <li key={d.id}>
+                        <Link
+                          href="/documents"
+                          data-testid={`link-evidence-${d.id}`}
+                          className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[hsl(var(--muted)/.5)]"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                            <FileText size={15} className="shrink-0 text-[hsl(var(--primary))]" />
+                            <span className="truncate">{d.name}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            <span className="text-xs text-[hsl(var(--muted-foreground))]">{d.type}</span>
+                            <Badge tone={d.status.toLowerCase().includes('fail') ? 'red' : 'teal'}>{d.status}</Badge>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-[hsl(var(--muted-foreground))]">
+                    No source documents attached yet. Evidence makes verification faster and answers more trustworthy.
+                  </p>
+                )}
+                <div className="mt-4 flex gap-2">
+                  <label htmlFor="attach-document" className="sr-only">Attach a document</label>
+                  <select
+                    id="attach-document"
+                    data-testid="select-attach-document"
+                    value={attachId}
+                    onChange={(e) => setAttachId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 text-sm text-[hsl(var(--foreground))]"
+                  >
+                    <option value="">
+                      {docs.isLoading ? 'Loading documents...' : attachable.length ? 'Attach a document...' : 'No unlinked documents'}
+                    </option>
+                    {attachable.map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="secondary"
+                    data-testid="button-attach-document"
+                    disabled={!attachId || attach.isPending}
+                    onClick={onAttach}
+                  >
+                    <Link2 size={14} /> {attach.isPending ? 'Attaching...' : 'Attach'}
+                  </Button>
+                </div>
+              </div>
             </main>
 
             <aside className="space-y-5">
@@ -193,27 +311,88 @@ export default function KnowledgeDetailPage() {
                 variant="secondary"
                 className="w-full"
                 data-testid="button-copy-knowledge"
-                onClick={() => navigator.clipboard?.writeText(window.location.href)}
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1800);
+                  });
+                }}
               >
-                <Copy size={15} /> Copy item link
+                {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Link copied' : 'Copy item link'}
               </Button>
-              {item.status === 'Review' || item.status === 'Draft' ? (
+              {(item.status === 'Draft' || item.status === 'Outdated') && (isOwner || isReviewer) && (
+                <Button
+                  className="w-full"
+                  data-testid="button-submit-review"
+                  disabled={review.isPending}
+                  onClick={() => decide('submit', 'Submitted for review')}
+                >
+                  <Send size={15} /> {review.isPending ? 'Working...' : 'Submit for review'}
+                </Button>
+              )}
+              {item.status === 'Review' && (
                 <Button
                   className="w-full"
                   data-testid="button-open-review-from-item"
                   onClick={() => router.push('/review')}
                 >
-                  Send to review queue
+                  Open review queue
                 </Button>
-              ) : (
+              )}
+              {item.status === 'Verified' && isReviewer && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  data-testid="button-mark-outdated"
+                  disabled={review.isPending}
+                  onClick={() => decide('mark_outdated', 'Marked outdated')}
+                >
+                  <Clock3 size={15} /> Mark outdated
+                </Button>
+              )}
+              {(item.status === 'Archived' || item.status === 'Rejected') && isReviewer && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  data-testid="button-restore-knowledge"
+                  disabled={review.isPending}
+                  onClick={() => decide('restore', 'Restored')}
+                >
+                  <RotateCcw size={15} /> Restore
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                className="w-full"
+                data-testid="button-plan-transfer-from-item"
+                onClick={() => router.push('/transfers')}
+              >
+                Plan a transfer
+              </Button>
+              {item.status !== 'Archived' && isReviewer && (
                 <Button
                   variant="ghost"
-                  className="w-full"
-                  data-testid="button-plan-transfer-from-item"
-                  onClick={() => router.push('/transfers')}
+                  className="w-full text-[hsl(var(--destructive))]"
+                  data-testid="button-archive-knowledge"
+                  disabled={review.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Archive "${item.title}"? It will be hidden from the assistant until restored.`)) {
+                      decide('archive', 'Archived');
+                    }
+                  }}
                 >
-                  Plan a transfer
+                  <Archive size={15} /> Archive
                 </Button>
+              )}
+              {notice && (
+                <p className="rounded-lg bg-[hsl(var(--primary)/.08)] p-3 text-xs text-[hsl(var(--primary))]" role="status" data-testid="text-item-notice">
+                  {notice}
+                </p>
+              )}
+              {error && (
+                <p className="rounded-lg bg-[hsl(var(--destructive)/.08)] p-3 text-xs text-[hsl(var(--destructive))]" role="alert" data-testid="text-item-error">
+                  {error}
+                </p>
               )}
             </aside>
           </div>

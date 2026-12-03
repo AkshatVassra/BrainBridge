@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowRight, BrainCircuit, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/common';
 import { useLogin, useSignup } from '@/hooks/use-api';
+import { ThemeToggle } from '@/components/theme';
 
 const field =
   'mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 text-sm outline-none focus:ring-2 focus:ring-[hsl(var(--ring)/.3)]';
@@ -30,8 +31,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   };
 
   return (
-    <div className="noise mesh grid min-h-[100dvh] bg-[hsl(var(--background))] lg:grid-cols-[1.05fr_1fr]">
-      <section className="relative hidden flex-col justify-between overflow-hidden p-12 lg:flex" style={{ backgroundImage: 'linear-gradient(160deg, hsl(42 40% 98%), hsl(40 27% 93%))' }}>
+    <div className="noise mesh relative grid min-h-[100dvh] bg-[hsl(var(--background))] lg:grid-cols-[1.05fr_1fr]">
+      <div className="absolute right-4 top-4 z-10"><ThemeToggle /></div>
+      <section className="surface-auth relative hidden flex-col justify-between overflow-hidden p-12 lg:flex" >
         <div className="flex items-center gap-3">
           <div className="gradient-primary grid size-10 place-items-center rounded-xl text-[hsl(var(--primary-foreground))] shadow-[0_10px_24px_-10px_hsl(var(--primary)/.9)]">
             <BrainCircuit size={20} />

@@ -3,6 +3,7 @@ import { DM_Sans, Space_Mono } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/components/providers';
 import { Shell } from '@/components/layout/Shell';
+import { themeInitScript } from '@/components/theme';
 
 const dmSans = DM_Sans({
   subsets: ['latin'],
@@ -30,6 +31,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${dmSans.variable} ${spaceMono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="antialiased">
         <Providers>
           <Shell>{children}</Shell>

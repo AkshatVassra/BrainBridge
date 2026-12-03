@@ -29,6 +29,7 @@ import {
   useCreateInterview,
   useListInterviews,
   useListKnowledge,
+  useSession,
   type Interview,
   type KnowledgeItem,
 } from '@/hooks/use-api';
@@ -46,7 +47,19 @@ export default function InterviewPage() {
 
   const [area, setArea] = useState('Payments platform');
   const [topic, setTopic] = useState('');
-  const [mode, setMode] = useState<'text' | 'voice'>('text');
+  const [mode, setModeState] = useState<'text' | 'voice'>('text');
+  const modeTouched = useRef(false);
+  const setMode = (next: 'text' | 'voice') => {
+    modeTouched.current = true;
+    setModeState(next);
+  };
+  const session = useSession();
+  const settings = session.data?.settings;
+  const allowResume = settings?.allowResume !== false;
+  useEffect(() => {
+    const preferred = settings?.defaultInterviewMode;
+    if (!modeTouched.current && (preferred === 'text' || preferred === 'voice')) setModeState(preferred);
+  }, [settings?.defaultInterviewMode]);
   const [answer, setAnswer] = useState('');
   const [interview, setInterview] = useState<Interview | null>(null);
   const [created, setCreated] = useState<KnowledgeItem | null>(null);
@@ -249,7 +262,7 @@ export default function InterviewPage() {
               {createInterview.isPending ? 'Preparing conversation…' : 'Begin interview'}{' '}
               <ArrowRight size={16} />
             </Button>
-            {resumable.length > 0 && (
+            {allowResume && resumable.length > 0 && (
               <div className="mt-8 border-t border-[hsl(var(--border))] pt-6">
                 <div className="text-sm font-bold">Resume where you left off</div>
                 <div className="mt-3 space-y-2">
@@ -385,6 +398,7 @@ export default function InterviewPage() {
                 </div>
               )}
               <div className="mt-4 flex flex-wrap justify-between gap-3">
+                {allowResume ? (
                 <Button
                   variant="ghost"
                   data-testid="button-save-resume"
@@ -395,6 +409,9 @@ export default function InterviewPage() {
                 >
                   <Clock3 size={15} /> Save & resume later
                 </Button>
+                ) : (
+                  <span />
+                )}
                 <div className="flex flex-wrap gap-2">
                   {userTurns > 0 && (
                     <Button

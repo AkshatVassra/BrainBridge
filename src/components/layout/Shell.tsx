@@ -25,6 +25,7 @@ import {
 import { useGetDashboardSummary, useHealthCheck, useListActivity, useLogout, useSession } from '@/hooks/use-api';
 import { productLoop } from '@/lib/workflow';
 import { cn } from '@/lib/utils';
+import { ThemeToggle } from '@/components/theme';
 
 type IconType = LucideIcon;
 
@@ -95,9 +96,8 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="noise mesh min-h-[100dvh] bg-[hsl(var(--background))]">
       <aside data-print-hide
-        style={{ backgroundImage: 'linear-gradient(180deg, hsl(42 40% 98%), hsl(40 27% 94%))' }}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col border-r border-[hsl(var(--border))] px-3.5 py-4 backdrop-blur-xl transition-transform duration-300 overflow-y-auto custom-scrollbar lg:translate-x-0',
+          'surface-sidebar fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col border-r border-[hsl(var(--border))] px-3.5 py-4 backdrop-blur-xl transition-transform duration-300 overflow-y-auto custom-scrollbar lg:translate-x-0',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
@@ -177,7 +177,7 @@ function AppShell({ children }: { children: ReactNode }) {
                       <ChildIcon size={15} strokeWidth={childSelected ? 2.4 : 1.8} />
                       <span>{child.label}</span>
                       {reviewCount > 0 && (
-                        <span className="ml-auto rounded-full bg-[hsl(var(--accent)/.22)] px-2 py-0.5 font-mono text-[10px] font-bold text-[hsl(30_72%_31%)] ring-1 ring-[hsl(var(--accent)/.35)]">
+                        <span className="ml-auto rounded-full bg-[hsl(var(--accent)/.22)] px-2 py-0.5 font-mono text-[10px] font-bold text-[hsl(30_72%_31%)] dark:text-[hsl(40_90%_68%)] ring-1 ring-[hsl(var(--accent)/.35)]">
                           {String(reviewCount).padStart(2, '0')}
                         </span>
                       )}
@@ -264,7 +264,7 @@ function AppShell({ children }: { children: ReactNode }) {
           aria-label="Close menu overlay"
           data-testid="button-close-overlay"
           onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 z-30 bg-[hsl(210_24%_17%/.35)] lg:hidden"
+          className="fixed inset-0 z-30 bg-[hsl(var(--overlay)/.35)] lg:hidden"
         />
       )}
 
@@ -292,6 +292,7 @@ function AppShell({ children }: { children: ReactNode }) {
             >
               <Sparkles size={14} className="text-[hsl(var(--primary))]" /> Ask your memory
             </Link>
+            <ThemeToggle />
             <button
               aria-label="Help center"
               data-testid="button-help"

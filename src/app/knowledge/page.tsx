@@ -35,11 +35,19 @@ export default function KnowledgePage() {
   );
 
   const knowledgeQuery = useListKnowledge(params);
+  const allQuery = useListKnowledge();
   const sourceItems = knowledgeQuery.data ?? [];
-  const areas = useMemo(
-    () => Array.from(new Set(sourceItems.map((item) => item.area))).sort(),
-    [sourceItems]
+  const statuses = useMemo(
+    () => Array.from(new Set([...(knowledgeStatuses as readonly string[]), 'Archived', 'Rejected'])),
+    []
   );
+  const areas = useMemo(
+    () =>
+      Array.from(new Set([...(allQuery.data ?? []), ...sourceItems].map((item) => item.area).filter(Boolean))).sort(),
+    [allQuery.data, sourceItems]
+  );
+  const repositoryEmpty = !allQuery.isLoading && !allQuery.isError && (allQuery.data ?? []).length === 0;
+  const filtersActive = !!search.trim() || status !== 'All' || type !== 'All' || area !== 'All';
   const items = sourceItems.filter((item) => {
     const matchesType = type === 'All' || item.type === type;
     const matchesArea = area === 'All' || item.area === area;
@@ -85,7 +93,7 @@ export default function KnowledgePage() {
               label: 'Status',
               value: status,
               set: setStatus,
-              options: knowledgeStatuses as readonly string[],
+              options: statuses,
               testid: 'select-knowledge-status',
               aria: 'Filter knowledge status',
             },
@@ -200,8 +208,38 @@ export default function KnowledgePage() {
             </Link>
           ))}
         </div>
+      ) : repositoryEmpty && !filtersActive ? (
+        <div data-testid="empty-knowledge" className="card-pop animate-rise rounded-2xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] p-10 text-center">
+          <BookOpen size={26} className="mx-auto text-[hsl(var(--primary))]" />
+          <p className="mt-3 text-sm font-bold">Your repository is empty.</p>
+          <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+            Interview an expert to capture the first piece of knowledge.
+          </p>
+          <Link
+            href="/interview"
+            data-testid="link-empty-start-interview"
+            className="gradient-primary mt-5 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))]"
+          >
+            Start an interview <ArrowRight size={15} />
+          </Link>
+        </div>
       ) : (
-        <QueryMessage />
+        <div data-testid="empty-knowledge-filtered" className="rounded-2xl border border-dashed border-[hsl(var(--border))] p-10 text-center">
+          <p className="text-sm font-semibold">No items match these filters.</p>
+          <button
+            type="button"
+            data-testid="button-clear-knowledge-filters"
+            onClick={() => {
+              setSearch('');
+              setStatus('All');
+              setType('All');
+              setArea('All');
+            }}
+            className="mt-3 text-xs font-bold text-[hsl(var(--primary))] hover:underline"
+          >
+            Clear filters
+          </button>
+        </div>
       )}
     </div>
   );
