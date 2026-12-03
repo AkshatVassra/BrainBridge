@@ -137,3 +137,19 @@ export const seededTransferTasks: Record<string, { id: string; title: string; st
     { id: 'tt-9', title: 'Verify the exception item after review', status: 'Pending' },
   ],
 };
+
+/** Demo fallback answers per interview slot (used by "Use sample answer" if the mic or network fails live). */
+export const sampleAnswers: Record<string, string> = {
+  overview:
+    'This is the payments gateway failover. It matters because when a regional processor slows down, checkouts start timing out and merchants lose sales. The first signal is the latency alert when p95 goes above four seconds for five minutes.',
+  steps:
+    'First I check the processor status dashboard to confirm it is their side. Then I compare p95 latency per region in the monitoring console. Next I switch traffic to the secondary processor with the failover script. Finally I confirm the success rate recovers and post an update in the incident channel.',
+  exceptions:
+    'If the affected region is the EU, we cannot fail over without compliance sign-off, so I call the compliance on-call first. Unless both processors are degraded, we never fail back during peak hours; instead we wait for the next low-traffic window.',
+  contacts:
+    'I escalate to the payments on-call lead on Slack and email the processor account manager with the incident id. The finance controller needs a heads-up if settlement could be delayed.',
+  tools:
+    'I rely on the processor status dashboard, the monitoring console for latency, the failover script in the ops repository, and the incident runbook. Only I have the processor portal admin login, which is a risk.',
+  readiness:
+    'A successor is ready when they can run a failover drill in staging on their own, explain the EU exception, and fail back safely without me. I would want to see them do one drill with evidence.',
+};

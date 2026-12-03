@@ -1,13 +1,19 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   CheckCircle2,
   Clock3,
+  FileText,
   Headphones,
   MessageSquareText,
+  Mic,
+  MicOff,
+  RotateCcw,
+  Volume2,
+  Wand2,
   ShieldCheck,
   Target,
   Zap,
@@ -26,7 +32,8 @@ import {
   type Interview,
   type KnowledgeItem,
 } from '@/hooks/use-api';
-import { knowledgeAreas } from '@/lib/workflow';
+import { knowledgeAreas, sampleAnswers } from '@/lib/workflow';
+import { useVoice } from '@/hooks/use-voice';
 import { cn } from '@/lib/utils';
 
 export default function InterviewPage() {
@@ -49,6 +56,14 @@ export default function InterviewPage() {
   const answerInterview = useAnswerInterview();
   const completeInterview = useCompleteInterview();
   const resumable = (interviewsQuery.data ?? []).filter((i) => i.status === 'In Progress');
+  const [interim, setInterim] = useState('');
+  const [autoListen, setAutoListen] = useState(true);
+  const voiceMode = (interview?.mode ?? mode) === 'voice';
+  const voice = useVoice((finalText, interimText) => {
+    setAnswer(finalText);
+    setInterim(interimText);
+  });
+  const spokenRef = useRef('');
 
   const phase: 'setup' | 'live' | 'complete' = !interview ? 'setup' : interview.status === 'Completed' ? 'complete' : 'live';
   const progress = interview?.progress ?? 0;
@@ -62,6 +77,18 @@ export default function InterviewPage() {
         hint: 'Answer from experience. Specific triggers, steps, exceptions and names make the capture useful.',
       }
     : null;
+
+  // Speak each new question aloud in voice mode, then open the microphone.
+  const questionText = interview?.status === 'In Progress' ? interview.currentQuestion?.text ?? '' : '';
+  useEffect(() => {
+    if (!voiceMode || !questionText || spokenRef.current === questionText) return;
+    spokenRef.current = questionText;
+    voice.stopListening();
+    voice.speak(questionText, () => {
+      if (autoListen && voice.supported.listen) voice.startListening('');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceMode, questionText]);
 
   const begin = () =>
     createInterview.mutate(
@@ -77,8 +104,10 @@ export default function InterviewPage() {
       }
     );
 
-  const finish = (id: string) =>
-    completeInterview.mutate(id, {
+  const finish = (id: string) => {
+    voice.stopListening();
+    voice.stopSpeaking();
+    return completeInterview.mutate(id, {
       onSuccess: (result) => {
         setInterview(result.interview);
         setCreated(result.knowledge);
@@ -86,9 +115,13 @@ export default function InterviewPage() {
       },
       onError: (e) => setFeedback(e.message),
     });
+  };
 
   const submitAnswer = () => {
     if (!interview) return;
+    voice.stopListening();
+    voice.stopSpeaking();
+    setInterim('');
     answerInterview.mutate(
       { id: interview.id, answer: answer.trim() },
       {
@@ -266,13 +299,73 @@ export default function InterviewPage() {
               <p className="mt-3 text-sm leading-6 text-[hsl(var(--muted-foreground))]">
                 {current.hint}
               </p>
-              {mode === 'voice' ? (
-                <div className="mt-8 rounded-xl border border-dashed border-[hsl(var(--border))] p-6 text-center">
-                  <Headphones className="mx-auto text-[hsl(var(--primary))]" size={22} />
-                  <p className="mt-3 text-sm font-semibold">Voice capture is staged in this session</p>
-                  <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
-                    Type the spoken answer below until the voice pipeline is connected.
-                  </p>
+              {voiceMode ? (
+                <div className="mt-8 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--muted)/.45)] p-6">
+                  <div className="flex flex-col items-center text-center">
+                    <button
+                      type="button"
+                      data-testid="button-voice-mic"
+                      aria-label={voice.listening ? 'Stop listening' : 'Start speaking'}
+                      onClick={() => (voice.listening ? voice.stopListening() : voice.startListening(answer))}
+                      className={cn(
+                        'relative grid size-20 place-items-center rounded-full text-[hsl(var(--primary-foreground))] transition',
+                        voice.listening
+                          ? 'bg-[hsl(var(--destructive))] shadow-[0_0_0_10px_hsl(var(--destructive)/.15)]'
+                          : 'gradient-primary shadow-[0_16px_36px_-14px_hsl(var(--primary)/.9)] hover:brightness-110'
+                      )}
+                    >
+                      {voice.listening && (
+                        <span className="absolute inset-0 animate-ping rounded-full bg-[hsl(var(--destructive)/.35)]" />
+                      )}
+                      {voice.listening ? <MicOff size={28} /> : <Mic size={28} />}
+                    </button>
+                    <p className="mt-4 text-sm font-semibold">
+                      {voice.speaking
+                        ? 'BrainBridge is asking...'
+                        : voice.listening
+                        ? 'Listening. Speak naturally, then press Submit.'
+                        : 'Tap the microphone to answer by voice'}
+                    </p>
+                    {interim && (
+                      <p className="mt-2 max-w-xl text-sm italic text-[hsl(var(--muted-foreground))]">{interim}</p>
+                    )}
+                    {(voice.error || !voice.supported.listen) && (
+                      <p className="mt-2 text-xs text-[hsl(var(--destructive))]">
+                        {voice.error || 'Speech recognition needs Chrome or Edge. You can still type your answer.'}
+                      </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                      <Button variant="ghost" data-testid="button-voice-repeat" onClick={() => voice.speak(current.prompt)}>
+                        <Volume2 size={15} /> Repeat question
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        data-testid="button-voice-clear"
+                        onClick={() => {
+                          setAnswer('');
+                          setInterim('');
+                          if (voice.listening) voice.startListening('');
+                        }}
+                      >
+                        <RotateCcw size={15} /> Clear
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        data-testid="button-voice-sample"
+                        onClick={() => {
+                          voice.stopListening();
+                          setInterim('');
+                          setAnswer(sampleAnswers[interview?.currentQuestion?.slot ?? 'overview'] ?? sampleAnswers.overview);
+                        }}
+                      >
+                        <Wand2 size={15} /> Use sample answer
+                      </Button>
+                      <label className="flex items-center gap-2 px-2 text-xs text-[hsl(var(--muted-foreground))]">
+                        <input type="checkbox" checked={autoListen} onChange={(e) => setAutoListen(e.target.checked)} />
+                        Auto-listen after each question
+                      </label>
+                    </div>
+                  </div>
                 </div>
               ) : null}
               <textarea
@@ -280,7 +373,7 @@ export default function InterviewPage() {
                 data-testid="textarea-interview-answer"
                 value={answer}
                 onChange={(event) => setAnswer(event.target.value)}
-                placeholder="Write from experience..."
+                placeholder={voiceMode ? 'Your spoken answer appears here. You can edit it before submitting.' : 'Write from experience...'}
                 className="mt-8 min-h-40 w-full resize-y rounded-xl border border-[hsl(var(--input))] bg-[hsl(var(--background))] p-4 text-sm leading-6 outline-none focus:ring-2 focus:ring-[hsl(var(--ring)/.3)]"
               />
               <div className="mt-4 flex flex-wrap justify-between gap-3">
@@ -355,10 +448,19 @@ export default function InterviewPage() {
               </div>
             )}
             <div className="mt-6 flex flex-wrap gap-2">
+              {interview && (
+                <Link
+                  href={`/handover/${interview.id}`}
+                  data-testid="link-open-handover"
+                  className="gradient-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))] shadow-[0_12px_28px_-12px_hsl(var(--primary)/.9)] transition hover:brightness-[1.07]"
+                >
+                  <FileText size={15} /> Open handover document
+                </Link>
+              )}
               <Link
                 href="/review"
                 data-testid="link-send-to-review"
-                className="gradient-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))] shadow-[0_12px_28px_-12px_hsl(var(--primary)/.9)] transition hover:brightness-[1.07]"
+                className="inline-flex items-center gap-2 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-4 py-2.5 text-sm font-bold transition hover:bg-[hsl(var(--muted))]"
               >
                 Open review queue <ArrowRight size={15} />
               </Link>

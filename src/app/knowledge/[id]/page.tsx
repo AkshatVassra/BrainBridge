@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -179,6 +180,15 @@ export default function KnowledgeDetailPage() {
                 </p>
               </div>
 
+              {item.sourceInterviewId && (
+                <Link
+                  href={`/handover/${item.sourceInterviewId}`}
+                  data-testid="link-knowledge-handover"
+                  className="gradient-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))] shadow-[0_12px_28px_-12px_hsl(var(--primary)/.9)] transition hover:brightness-[1.07]"
+                >
+                  <FileText size={15} /> Handover document
+                </Link>
+              )}
               <Button
                 variant="secondary"
                 className="w-full"

@@ -1,0 +1,29 @@
+# BrainBridge — 5-minute demo script
+
+Live app: https://brainbridge-self.vercel.app · Use **Chrome or Edge** (voice needs them).
+
+## Before you present
+1. Open the app, click the user card (bottom-left) → **Priya Shah (Admin)** → Administration → **Reset demo data**.
+2. Allow the microphone once on the AI Interview page (browser address bar).
+3. Check speakers are on. If the room mic or Wi-Fi is unreliable, use **Use sample answer** for each question.
+
+## The story: "People leave. Knowledge shouldn't."
+
+| # | Who | Where | Do | Say |
+|---|-----|-------|----|-----|
+| 1 | Priya (Admin) | **Dashboard → Risk** | Open *Payments platform* | "Theo owns all of our payments knowledge. No backup. The risk engine shows *why*: concentration, documentation gap, staleness, no successor." |
+| 2 | **Theo** (Employee) | **AI Interview** | Topic: *Gateway failover runbook*, choose **Voice conversation**, **Begin** | "BrainBridge interviews the expert by voice." |
+| 3 | Theo | Interview | Answer 3–4 questions aloud (or **Use sample answer**), **Submit answer** each time | "It tracks which topics are covered and skips what you already answered. Questions adapt to the answers." |
+| 4 | Theo | **Open handover document** | Scroll, then **Download PDF** / **Download Word** | "Five minutes of talking becomes a structured handover: steps, exceptions, contacts, tools, readiness checklist, gaps, and the transcript as evidence." |
+| 5 | **Marcus** (Reviewer) | **Review queue** | **Approve for verification** | "AI drafts; humans verify. The owner can't approve their own knowledge." |
+| 6 | **Samira** (Successor) | **Assistant** | Ask *"How do I fail over the payment gateway?"* | "Answers come only from verified knowledge, with citations. If there's no evidence, it says so instead of guessing." |
+| 7 | **Dana** (Manager) | **Transfers** | Open *Payments platform continuity*, then as Samira click tasks to *Completed*; as Marcus **Verify readiness** | "The successor proves readiness with evidence." |
+| 8 | Dana | **Risk** | Show *Payments platform* score dropped | "Continuity verified. Risk is down." |
+
+**Bonus (security):** switch to **Gwen (Globex)**: she sees none of Acme's data. Tenant isolation is enforced on the server.
+
+## Likely questions
+- **Is the AI a real LLM?** The interview engine and retrieval are deterministic and provider-free, so the demo never depends on an API key. They sit behind an interface, so an LLM (e.g. Claude) can replace them without changing the business logic. The spec calls for replaceable AI providers.
+- **Where is voice processed?** In the browser (Web Speech API). Voice only produces text, so voice and typed interviews share the same logic.
+- **Data storage?** A JSON store scoped by organization for the demo; the PostgreSQL schema is in `database/migrations`.
+- **Tests?** `npm test` runs end-to-end API tests: tenant isolation, roles, interview → review → assistant, risk after transfer, documents, handover export.

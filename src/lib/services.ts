@@ -372,7 +372,9 @@ export function verifyTransfer(user: User, transferId: string, note: string) {
 
 function serializeInterview(i: InterviewRecord) {
   const covered = Object.values(i.coverage).filter(Boolean).length;
-  const last = [...i.messages].reverse().find((m) => m.role === 'assistant');
+  // A question is pending only while the latest message is the assistant's.
+  const tail = i.messages[i.messages.length - 1];
+  const last = tail?.role === 'assistant' ? tail : null;
   return {
     id: i.id, area: i.area, topic: i.topic, mode: i.mode, status: i.status,
     progress: Math.round((covered / SLOTS.length) * 100),
@@ -425,6 +427,7 @@ export function answerInterview(user: User, id: string, answer: string) {
     const i = store.interviews.find((x) => x.id === id && x.orgId === user.orgId && x.userId === user.id);
     if (!i) throw new HttpError(404, 'Interview not found');
     if (i.status !== 'In Progress') throw new HttpError(409, 'Interview is already completed.');
+    if (i.messages[i.messages.length - 1]?.role !== 'assistant') throw new HttpError(409, 'All topics are covered. Finish the interview to generate the document.');
     const now = new Date().toISOString();
     const asked = [...i.messages].reverse().find((m) => m.role === 'assistant')?.slot ?? 'overview';
     i.messages.push({ role: 'user', slot: asked, text, at: now });

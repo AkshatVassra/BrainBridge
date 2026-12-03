@@ -214,3 +214,12 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
+
+/* Print: handover documents print as clean A4 pages without app chrome. */
+@media print {
+  @page { size: A4; margin: 16mm; }
+  [data-print-hide], .no-print { display: none !important; }
+  body { background: #fff !important; }
+  .print-doc { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  .print-doc section { break-inside: avoid; }
+}

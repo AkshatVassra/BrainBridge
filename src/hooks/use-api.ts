@@ -182,3 +182,16 @@ export function useResetDemo() {
   const invalidate = useInvalidateAll();
   return useMutation({ mutationFn: () => api('/api/admin/reset', { method: 'POST' }), onSuccess: invalidate });
 }
+
+export interface Handover {
+  id: string; title: string; area: string; type: string;
+  expert: { name: string; team: string; role: string };
+  generatedAt: string; status: string; verifiedBy: string | null; verifiedAt: string | null;
+  coverage: number; provider: string; mode: string; knowledgeId: string | null;
+  summary: string; steps: string[]; exceptions: string[]; contacts: string[]; tools: string[];
+  readiness: string[]; gaps: string[];
+  transfer: { title: string; successor: string; status: string; progress: number; due: string | null } | null;
+  risk: { level: string; score: number; reasons: string[] } | null;
+  transcript: { question: string; answer: string }[];
+}
+export const useHandover = (id: string) => useGet<Handover>(['handover', id], `/api/handover/${id}`, Boolean(id));

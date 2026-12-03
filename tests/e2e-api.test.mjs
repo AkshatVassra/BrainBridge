@@ -59,6 +59,8 @@ test('interview → extraction → review → verified → RAG answer with citat
     if (i.status !== 'In Progress' || !i.currentQuestion) break;
     i = (await post('u-theo', `/api/interviews/${i.id}/answer`, { answer: a })).data;
   }
+  assert.equal(i.currentQuestion, null, 'no pending question once all topics are covered');
+  assert.equal((await post('u-theo', `/api/interviews/${i.id}/answer`, { answer: 'extra' })).status, 409);
   // Persistence/resume: the interview is listed and retrievable.
   assert.ok((await get('u-theo', `/api/interviews/${i.id}`)).data.messages.length >= 2);
   assert.equal((await get('u-samira', `/api/interviews/${i.id}`)).status, 404, 'other employees cannot read it');
@@ -81,6 +83,16 @@ test('interview → extraction → review → verified → RAG answer with citat
   rag = (await post('u-samira', '/api/assistant/ask', { question: 'How do I reprocess a refund batch?' })).data;
   assert.equal(rag.citations[0].id, k.id);
   assert.match(rag.answer, /\[1\]/);
+  // Handover document: JSON, Word export, tenant isolation.
+  const h = (await get('u-samira', `/api/handover/${i.id}`)).data;
+  assert.equal(h.status, 'Verified');
+  assert.ok(h.steps.length >= 2 && h.readiness.length >= 3 && h.transcript.length >= 3);
+  const docx = await fetch(`${BASE}/api/handover/${i.id}/docx`, { headers: { cookie: 'bb_user=u-samira' } });
+  assert.equal(docx.status, 200);
+  assert.match(docx.headers.get('content-type'), /wordprocessingml/);
+  const bytes = Buffer.from(await docx.arrayBuffer());
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+  assert.equal((await get('u-gwen', `/api/handover/${i.id}`)).status, 404);
 });
 
 test('assistant refuses without evidence', async () => {

@@ -77,7 +77,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const activeChild = navItems
     .flatMap((item) => item.children ?? [])
     .find((child) => pathname.startsWith(child.href));
-  const activeLabel = activeChild?.label ?? activeItem?.label ?? 'Dashboard';
+  const activeLabel =
+    activeChild?.label ?? activeItem?.label ?? (pathname.startsWith('/handover') ? 'Handover document' : 'Dashboard');
 
   const loopStep = useMemo(
     () => productLoop.find((item) => pathname.startsWith(item.href)),
@@ -86,7 +87,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="noise mesh min-h-[100dvh] bg-[hsl(var(--background))]">
-      <aside
+      <aside data-print-hide
         style={{ backgroundImage: 'linear-gradient(180deg, hsl(42 40% 98%), hsl(40 27% 94%))' }}
         className={cn(
           'fixed inset-y-0 left-0 z-40 flex w-[250px] flex-col border-r border-[hsl(var(--border))] px-3.5 py-4 backdrop-blur-xl transition-transform duration-300 overflow-y-auto custom-scrollbar lg:translate-x-0',
@@ -267,8 +268,8 @@ export function Shell({ children }: { children: ReactNode }) {
         />
       )}
 
-      <div className="lg:pl-[250px]">
-        <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[hsl(var(--border))] bg-[hsl(var(--background)/.75)] px-4 shadow-[0_8px_24px_-22px_hsl(212_31%_15%/.6)] backdrop-blur-xl sm:px-7">
+      <div className="lg:pl-[250px] print:pl-0">
+        <header data-print-hide className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[hsl(var(--border))] bg-[hsl(var(--background)/.75)] px-4 shadow-[0_8px_24px_-22px_hsl(212_31%_15%/.6)] backdrop-blur-xl sm:px-7">
           <div className="flex items-center gap-3">
             <button
               aria-label="Open navigation"
@@ -376,7 +377,7 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <main className="mx-auto max-w-[1440px] px-4 py-7 sm:px-7 lg:px-10 lg:py-9">{children}</main>
+        <main className="mx-auto max-w-[1440px] print:max-w-none print:p-0 px-4 py-7 sm:px-7 lg:px-10 lg:py-9">{children}</main>
       </div>
     </div>
   );

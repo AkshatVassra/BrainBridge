@@ -67,7 +67,10 @@ export function nextQuestion(i: InterviewRecord, asked: string, lastAnswer: stri
   }
   const next = SLOTS.find((s) => !i.coverage[s.key] && !i.askedSlots.includes(s.key));
   if (!next) return null;
-  const echo = lastAnswer.match(/\b([A-Z][a-z]+(?: [A-Z][a-z]+)*)\b/g)?.find((w) => w.length > 3 && !/^(The|When|Then|First|After|If|We|Our|This|That)$/.test(w));
+  // Echo a proper noun from mid-sentence (never sentence-initial words like "If" or "Next").
+  const echo = Array.from(lastAnswer.matchAll(/(?<![.!?]\s*|^)(?<=\s)([A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)*)/g))
+    .map((m) => m[1])
+    .find((w) => w.length > 1 && !/^(I|The|This|That|We|Our|Then|If|Unless|First|Next|Finally)$/.test(w));
   const prefix = echo && next.key !== 'overview' ? `You mentioned ${echo}. ` : '';
   return { slot: next.key, text: prefix + QUESTIONS[next.key](i.topic) };
 }
