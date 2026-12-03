@@ -94,7 +94,9 @@ export function route<C = unknown>(
 ) {
   return async (req: Request, ctx: C) => {
     const raw = req.method === 'GET' || req.method === 'HEAD' ? '' : await req.text();
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      // Back off with jitter when another instance saved at the same moment.
+      if (attempt) await new Promise((r) => setTimeout(r, 40 + Math.random() * 120 * attempt));
       try {
         await syncIn();
         const clone = new Request(req.url, { method: req.method, headers: req.headers, body: raw || undefined });

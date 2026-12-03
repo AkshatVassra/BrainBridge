@@ -194,7 +194,8 @@ export async function syncIn() {
   if (res.statusCode === 304) return;
   const parsed = JSON.parse(await new Response(res.stream).text()) as StoreShape;
   globalThis.__bbStore = parsed.version === STORE_VERSION ? parsed : buildSeed();
-  blobState.etag = res.blob.etag;
+  // Compressed reads report a weak ETag (W/"..."); conditional writes need the strong form.
+  blobState.etag = res.blob.etag.replace(/^W\//, '');
   if (parsed.version !== STORE_VERSION) blobState.dirty = true;
 }
 
@@ -217,6 +218,7 @@ export async function flush(): Promise<boolean> {
   } catch (err) {
     blobState.etag = null;
     globalThis.__bbStore = undefined;
+    console.warn('[BrainBridge] blob write failed:', (err as Error)?.constructor?.name, (err as Error)?.message);
     if (err instanceof BlobPreconditionFailedError) return false;
     throw err;
   }
