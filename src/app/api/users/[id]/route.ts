@@ -1,5 +1,5 @@
 import { body, handle } from '@/lib/auth';
-import { setUserRole } from '@/lib/services';
+import { removeUser, setUserRole } from '@/lib/services';
 import type { Role } from '@/lib/store';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -8,3 +8,4 @@ export const PATCH = handle<Ctx>(async (req, user, { params }) => {
   const { role } = await body<{ role: Role }>(req);
   return setUserRole(user, id, role);
 });
+export const DELETE = handle<Ctx>(async (_req, user, { params }) => removeUser(user, (await params).id));

@@ -165,10 +165,10 @@ export function buildSeed(): StoreShape {
       },
     ],
     documents: [
-      { id: 'd-1', orgId: ACME, name: 'Payments handbook v3.pdf', type: 'PDF', status: 'Indexed', sizeBytes: 4_800_000, area: 'Finance operations', text: 'Settlement reconciliation runs on the first business day. Delayed payouts are routed to Payments Operations.', uploadedBy: 'u-maya', updatedAt: ago(2) },
-      { id: 'd-2', orgId: ACME, name: 'Architecture decision log.docx', type: 'DOCX', status: 'Indexed', sizeBytes: 1_200_000, area: 'Platform architecture', text: 'ADR-014: managed queue for event fanout.', uploadedBy: 'u-nina', updatedAt: ago(8) },
-      { id: 'd-3', orgId: ACME, name: 'CS exception playbook.txt', type: 'TXT', status: 'Indexed', sizeBytes: 84_000, area: 'Customer success', text: 'Renewal exceptions for ramp schedules and procurement portals.', uploadedBy: 'u-jordan', updatedAt: ago(0.01) },
-      { id: 'd-g1', orgId: GLOBEX, name: 'Globex ops manual.pdf', type: 'PDF', status: 'Indexed', sizeBytes: 900_000, area: 'Logistics', text: 'Cold chain.', uploadedBy: 'u-omar', updatedAt: ago(3) },
+      { id: 'd-1', orgId: ACME, name: 'Payments handbook v3.pdf', type: 'PDF', status: 'Indexed', sizeBytes: 4_800_000, area: 'Finance operations', text: 'Settlement reconciliation runs on the first business day. Delayed payouts are routed to Payments Operations.', uploadedBy: 'u-maya', updatedAt: ago(2), linkedKnowledgeIds: ['k-1'] },
+      { id: 'd-2', orgId: ACME, name: 'Architecture decision log.docx', type: 'DOCX', status: 'Indexed', sizeBytes: 1_200_000, area: 'Platform architecture', text: 'ADR-014: managed queue for event fanout.', uploadedBy: 'u-nina', updatedAt: ago(8), linkedKnowledgeIds: ['k-3'] },
+      { id: 'd-3', orgId: ACME, name: 'CS exception playbook.txt', type: 'TXT', status: 'Indexed', sizeBytes: 84_000, area: 'Customer success', text: 'Renewal exceptions for ramp schedules and procurement portals.', uploadedBy: 'u-jordan', updatedAt: ago(0.01), linkedKnowledgeIds: ['k-4'] },
+      { id: 'd-g1', orgId: GLOBEX, name: 'Globex ops manual.pdf', type: 'PDF', status: 'Indexed', sizeBytes: 900_000, area: 'Logistics', text: 'Cold chain.', uploadedBy: 'u-omar', updatedAt: ago(3), linkedKnowledgeIds: ['k-g1'] },
     ],
     audit: [
       { id: 'a-1', orgId: ACME, actorId: 'u-marcus', action: 'Knowledge approved', detail: 'Payment reconciliation workflow was verified by Marcus Hill', tone: 'success', at: ago(0.02) },

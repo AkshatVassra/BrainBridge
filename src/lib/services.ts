@@ -6,7 +6,8 @@ import { HttpError, requireRole } from './auth';
 import { hashPassword, verifyPassword } from './password';
 import {
   audit, db, mutate, newId,
-  type DocumentRecord, type InterviewRecord, type KnowledgeRecord, type Role,
+  orgSettings, DEFAULT_ORG_SETTINGS,
+  type DocumentRecord, type InterviewRecord, type KnowledgeRecord, type OrgSettings, type Role,
   type StoreShape, type TransferRecord, type User,
 } from './store';
 import { extractText } from './ingest';
@@ -71,6 +72,9 @@ function serializeKnowledge(store: StoreShape, k: KnowledgeRecord) {
     verifiedAt: fmtDate(k.verifiedAt),
     verifiedBy: k.verifiedBy ? nameOf(store, k.verifiedBy) : null,
     reviewNote: k.reviewNote ?? null,
+    documents: store.documents
+      .filter((d) => d.orgId === k.orgId && (d.linkedKnowledgeIds ?? []).includes(k.id))
+      .map((d) => ({ id: d.id, name: d.name, type: d.type, status: d.status })),
     versions: k.versions.map((v) => ({ version: v.version, editedBy: nameOf(store, v.editedBy), at: fmtDate(v.at) })),
   };
 }
@@ -82,9 +86,70 @@ export function sessionInfo(user: User) {
   const org = store.orgs.find((o) => o.id === user.orgId)!;
   return {
     user: { id: user.id, name: user.name, email: user.email, role: user.role, team: user.team },
-    org,
+    org: { id: org.id, name: org.name, plan: org.plan },
+    settings: orgSettings(org),
   };
 }
+
+// ---------------------------------------------------------------- organization
+
+export function getOrg(user: User) {
+  const store = db();
+  const org = store.orgs.find((o) => o.id === user.orgId)!;
+  const users = store.users.filter((u) => u.orgId === user.orgId);
+  const items = store.knowledge.filter((k) => k.orgId === user.orgId && !['Archived', 'Rejected'].includes(k.status));
+  return {
+    org: { id: org.id, name: org.name, plan: org.plan },
+    settings: orgSettings(org),
+    stats: {
+      people: users.length,
+      items: items.length,
+      documents: store.documents.filter((d) => d.orgId === user.orgId).length,
+      interviews: store.interviews.filter((i) => i.orgId === user.orgId).length,
+    },
+  };
+}
+
+const INTERVALS = [30, 60, 90, 180];
+export function updateOrg(user: User, input: { name?: string; settings?: Partial<OrgSettings> }) {
+  requireRole(user, ['Admin'], 'change workspace settings');
+  return mutate((store) => {
+    const org = store.orgs.find((o) => o.id === user.orgId)!;
+    const changes: string[] = [];
+    if (input.name !== undefined) {
+      const name = String(input.name).trim();
+      if (name.length < 2 || name.length > 80) throw new HttpError(422, 'Organization name must be 2-80 characters.');
+      if (name !== org.name) changes.push(`renamed to ${name}`);
+      org.name = name;
+    }
+    const s = input.settings ?? {};
+    const next: Partial<OrgSettings> = { ...(org.settings ?? {}) };
+    if (s.reviewIntervalDays !== undefined) {
+      if (!INTERVALS.includes(Number(s.reviewIntervalDays))) throw new HttpError(422, 'Review interval must be 30, 60, 90 or 180 days.');
+      next.reviewIntervalDays = Number(s.reviewIntervalDays) as OrgSettings['reviewIntervalDays'];
+    }
+    for (const key of ['showCitations', 'allowResume', 'requireReviewNote'] as const) {
+      if (s[key] !== undefined) next[key] = Boolean(s[key]);
+    }
+    if (s.defaultInterviewMode !== undefined) {
+      if (!['text', 'voice'].includes(String(s.defaultInterviewMode))) throw new HttpError(422, 'Interview mode must be text or voice.');
+      next.defaultInterviewMode = s.defaultInterviewMode;
+    }
+    for (const key of Object.keys(DEFAULT_ORG_SETTINGS) as (keyof OrgSettings)[]) {
+      if (next[key] !== undefined && next[key] !== orgSettings(org)[key]) changes.push(`${key} → ${String(next[key])}`);
+    }
+    org.settings = next;
+    if (changes.length) audit(store, user.orgId, user.id, 'Settings updated', `${user.name}: ${changes.join(', ')}`, 'violet');
+    return getOrgFrom(store, org.id);
+  });
+}
+
+function getOrgFrom(store: StoreShape, orgId: string) {
+  const org = store.orgs.find((o) => o.id === orgId)!;
+  return { org: { id: org.id, name: org.name, plan: org.plan }, settings: orgSettings(org) };
+}
+
+const settingsFor = (store: StoreShape, orgId: string) => orgSettings(store.orgs.find((o) => o.id === orgId));
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function validateAccount(input: { name?: string; email?: string; password?: string }) {
@@ -135,6 +200,22 @@ export function addUser(user: User, input: { name?: string; email?: string; pass
   });
 }
 
+export function removeUser(user: User, targetId: string) {
+  requireRole(user, ['Admin'], 'remove people');
+  if (targetId === user.id) throw new HttpError(422, 'You cannot remove yourself.');
+  return mutate((store) => {
+    const idx = store.users.findIndex((u) => u.id === targetId && u.orgId === user.orgId);
+    if (idx < 0) throw new HttpError(404, 'User not found');
+    const target = store.users[idx];
+    if (target.role === 'Admin' && store.users.filter((u) => u.orgId === user.orgId && u.role === 'Admin').length <= 1) {
+      throw new HttpError(422, 'The organization needs at least one Admin.');
+    }
+    store.users.splice(idx, 1);
+    audit(store, user.orgId, user.id, 'Person removed', `${target.name} was removed from the workspace`, 'critical');
+    return { ok: true };
+  });
+}
+
 export function listUsers(user: User) {
   const store = db();
   return store.users
@@ -150,6 +231,10 @@ export function setUserRole(user: User, targetId: string, role: Role) {
   return mutate((store) => {
     const target = store.users.find((u) => u.id === targetId && u.orgId === user.orgId);
     if (!target) throw new HttpError(404, 'User not found');
+    if (!(['Admin', 'Manager', 'Reviewer', 'Employee', 'Successor', 'HR'] as Role[]).includes(role)) throw new HttpError(422, 'Unknown role.');
+    if (target.role === 'Admin' && role !== 'Admin' && store.users.filter((u) => u.orgId === user.orgId && u.role === 'Admin').length <= 1) {
+      throw new HttpError(422, 'The organization needs at least one Admin.');
+    }
     target.role = role;
     audit(store, user.orgId, user.id, 'Role changed', `${target.name} is now ${role}`, 'violet');
     return { id: target.id, name: target.name, email: target.email, role: target.role, team: target.team };
@@ -162,7 +247,7 @@ export function listKnowledge(user: User, query?: string, status?: string) {
   const store = db();
   const q = query?.toLowerCase();
   return visibleKnowledge(user)
-    .filter((k) => (status && status !== 'All' ? k.status === status : k.status !== 'Rejected'))
+    .filter((k) => (status && status !== 'All' ? k.status === status : !['Rejected', 'Archived'].includes(k.status)))
     .filter((k) => !q || `${k.title} ${k.area} ${nameOf(store, k.ownerId)} ${k.description}`.toLowerCase().includes(q))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((k) => serializeKnowledge(store, k));
@@ -174,7 +259,7 @@ export function getKnowledge(user: User, id: string) {
   return serializeKnowledge(db(), k);
 }
 
-type Decision = 'approve' | 'reject' | 'request_changes' | 'edit' | 'mark_outdated' | 'submit';
+type Decision = 'approve' | 'reject' | 'request_changes' | 'edit' | 'mark_outdated' | 'submit' | 'archive' | 'restore';
 
 export function reviewKnowledge(
   user: User,
@@ -214,7 +299,22 @@ export function reviewKnowledge(
     }
 
     requireRole(user, REVIEWERS, 'review knowledge');
+    if (input.decision === 'archive') {
+      if (k.status === 'Archived') throw new HttpError(409, 'Item is already archived.');
+      k.status = 'Archived';
+      k.updatedAt = now;
+      audit(store, user.orgId, user.id, 'Knowledge archived', `"${k.title}" was archived by ${user.name}`, 'info');
+      return serializeKnowledge(store, k);
+    }
+    if (input.decision === 'restore') {
+      if (k.status !== 'Archived' && k.status !== 'Rejected') throw new HttpError(409, 'Only archived or rejected items can be restored.');
+      k.status = 'Draft';
+      k.updatedAt = now;
+      audit(store, user.orgId, user.id, 'Knowledge restored', `"${k.title}" was restored to Draft`, 'info');
+      return serializeKnowledge(store, k);
+    }
     if (input.decision === 'mark_outdated') {
+      if (k.status !== 'Verified') throw new HttpError(409, 'Only verified items can be marked outdated.');
       k.status = 'Outdated';
       k.updatedAt = now;
       audit(store, user.orgId, user.id, 'Marked outdated', `"${k.title}" needs re-verification`, 'critical');
@@ -230,8 +330,10 @@ export function reviewKnowledge(
       k.status = 'Verified';
       k.verifiedAt = now;
       k.verifiedBy = user.id;
-      k.reviewDate = new Date(Date.now() + 90 * DAY).toISOString();
+      k.reviewDate = new Date(Date.now() + settingsFor(store, user.orgId).reviewIntervalDays * DAY).toISOString();
       audit(store, user.orgId, user.id, 'Knowledge approved', `"${k.title}" was verified by ${user.name}`, 'success');
+    } else if ((input.decision === 'reject' || input.decision === 'request_changes') && settingsFor(store, user.orgId).requireReviewNote && !input.note?.trim()) {
+      throw new HttpError(422, 'Your workspace requires a note when rejecting or requesting changes.');
     } else if (input.decision === 'reject') {
       k.status = 'Rejected';
       audit(store, user.orgId, user.id, 'Knowledge rejected', `"${k.title}" was rejected${input.note ? `: ${input.note}` : ''}`, 'critical');
@@ -516,22 +618,76 @@ export function completeInterview(user: User, id: string) {
 
 // ---------------------------------------------------------------- documents
 
+function serializeDocument(store: StoreShape, d: DocumentRecord) {
+  const linked = (d.linkedKnowledgeIds ?? [])
+    .map((id) => store.knowledge.find((k) => k.id === id && k.orgId === d.orgId))
+    .filter((k): k is KnowledgeRecord => Boolean(k));
+  return {
+    id: d.id, name: d.name, type: d.type, status: d.status, area: d.area,
+    size: d.sizeBytes > 1_000_000 ? `${(d.sizeBytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.sizeBytes / 1024))} KB`,
+    updatedAt: relative(d.updatedAt), linkedItems: linked.length, preview: d.text.slice(0, 240),
+    uploadedBy: nameOf(store, d.uploadedBy), uploadedById: d.uploadedBy,
+    words: d.text.trim() ? d.text.trim().split(/\s+/).length : 0,
+    linked: linked.map((k) => ({ id: k.id, title: k.title, status: k.status })),
+  };
+}
+
 export function listDocuments(user: User) {
-  return db().documents
+  const store = db();
+  return store.documents
     .filter((d) => d.orgId === user.orgId)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map((d) => {
-      const linked = db().knowledge.filter((k) => k.orgId === user.orgId && d.name.toLowerCase().startsWith(k.source.toLowerCase())).length;
-      return {
-        id: d.id, name: d.name, type: d.type, status: d.status, area: d.area,
-        size: d.sizeBytes > 1_000_000 ? `${(d.sizeBytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(d.sizeBytes / 1024))} KB`,
-        updatedAt: relative(d.updatedAt), linkedItems: linked, preview: d.text.slice(0, 240),
-      };
-    });
+    .map((d) => serializeDocument(store, d));
+}
+
+function findDoc(store: StoreShape, user: User, id: string) {
+  const d = store.documents.find((x) => x.id === id && x.orgId === user.orgId);
+  if (!d) throw new HttpError(404, 'Document not found');
+  return d;
+}
+
+/** Full document, including extracted text (capped for the preview). */
+export function getDocument(user: User, id: string) {
+  const store = db();
+  const d = findDoc(store, user, id);
+  return { ...serializeDocument(store, d), text: d.text.slice(0, 50_000), truncated: d.text.length > 50_000 };
+}
+
+export function updateDocumentLinks(user: User, id: string, input: { link?: string; unlink?: string; area?: string }) {
+  return mutate((store) => {
+    const d = findDoc(store, user, id);
+    d.linkedKnowledgeIds ??= [];
+    if (input.link) {
+      const k = store.knowledge.find((x) => x.id === input.link && x.orgId === user.orgId);
+      if (!k || !canSeeRestricted(user, k)) throw new HttpError(404, 'Knowledge item not found');
+      if (!d.linkedKnowledgeIds.includes(k.id)) {
+        d.linkedKnowledgeIds.push(k.id);
+        audit(store, user.orgId, user.id, 'Evidence linked', `${d.name} now supports "${k.title}"`, 'info');
+      }
+    }
+    if (input.unlink) {
+      const before = d.linkedKnowledgeIds.length;
+      d.linkedKnowledgeIds = d.linkedKnowledgeIds.filter((x) => x !== input.unlink);
+      if (d.linkedKnowledgeIds.length !== before) audit(store, user.orgId, user.id, 'Evidence unlinked', `${d.name} was unlinked from an item`, 'info');
+    }
+    if (input.area !== undefined) d.area = String(input.area).trim().slice(0, 80) || 'General';
+    d.updatedAt = new Date().toISOString();
+    return serializeDocument(store, d);
+  });
+}
+
+export function deleteDocument(user: User, id: string) {
+  return mutate((store) => {
+    const d = findDoc(store, user, id);
+    if (d.uploadedBy !== user.id) requireRole(user, ['Admin', 'Manager'], 'delete documents uploaded by someone else');
+    store.documents = store.documents.filter((x) => x.id !== d.id);
+    audit(store, user.orgId, user.id, 'Document deleted', `${d.name} was deleted by ${user.name}`, 'critical');
+    return { ok: true };
+  });
 }
 
 const ALLOWED_TYPES = ['PDF', 'DOCX', 'TXT', 'MD'];
-export function addDocument(user: User, input: { name?: string; text?: string; base64?: string; sizeBytes?: number; area?: string }) {
+export function addDocument(user: User, input: { name?: string; text?: string; base64?: string; sizeBytes?: number; area?: string; knowledgeId?: string }) {
   const name = String(input.name ?? '').trim();
   const type = name.split('.').pop()?.toUpperCase() ?? '';
   if (!name || !ALLOWED_TYPES.includes(type)) throw new HttpError(422, `Supported files: ${ALLOWED_TYPES.join(', ')}.`);
@@ -544,10 +700,15 @@ export function addDocument(user: User, input: { name?: string; text?: string; b
       status: text.trim().length > 0 ? 'Indexed' : 'Failed',
       sizeBytes: size || text.length, area: String(input.area ?? 'General'), text: text.slice(0, 200_000),
       uploadedBy: user.id, updatedAt: new Date().toISOString(),
+      linkedKnowledgeIds: [],
     };
+    if (input.knowledgeId) {
+      const k = store.knowledge.find((x) => x.id === input.knowledgeId && x.orgId === user.orgId);
+      if (k && canSeeRestricted(user, k)) d.linkedKnowledgeIds!.push(k.id);
+    }
     store.documents.push(d);
     audit(store, user.orgId, user.id, 'Document uploaded', `${name} ${d.status === 'Indexed' ? 'was indexed' : 'could not be parsed'}`, d.status === 'Indexed' ? 'info' : 'critical');
-    return d;
+    return serializeDocument(store, d);
   });
 }
 
@@ -603,14 +764,19 @@ export function ask(user: User, question: string) {
   const ownerName = nameOf(store, top.ownerId);
   parts.push(`Owner: ${ownerName}. Last verified ${fmtDate(top.verifiedAt)}.`);
 
-  const relatedDocs = docs.filter((d) => tokens(d.text + ' ' + d.name).some((t) => terms.includes(t))).slice(0, 2);
+  const topIds = new Set(scored.map((r) => r.k.id));
+  const linkedDocs = docs.filter((d) => (d.linkedKnowledgeIds ?? []).some((id) => topIds.has(id)));
+  const matchedDocs = docs.filter((d) => !linkedDocs.includes(d) && tokens(d.text + ' ' + d.name).some((t) => terms.includes(t)));
+  const relatedDocs = [...linkedDocs, ...matchedDocs].slice(0, 3);
+  const showCitations = settingsFor(store, user.orgId).showCitations;
   const ratio = scored[0].matched.size / Math.max(1, terms.length);
 
   return {
-    answer: parts.join('\n\n'),
+    answer: showCitations ? parts.join('\n\n') : parts.join('\n\n').replace(/ \[\d+\]/g, ''),
     confidence: ratio >= 0.6 ? 'High confidence' : 'Partial evidence',
     sources: scored.map((r) => r.k.title).concat(relatedDocs.map((d) => d.name)),
-    citations: scored.map((r, n) => ({ n: n + 1, id: r.k.id, title: r.k.title, owner: nameOf(store, r.k.ownerId), verifiedAt: fmtDate(r.k.verifiedAt) })),
+    citationsHidden: !showCitations,
+    citations: (showCitations ? scored : []).map((r, n) => ({ n: n + 1, id: r.k.id, title: r.k.title, owner: nameOf(store, r.k.ownerId), verifiedAt: fmtDate(r.k.verifiedAt) })),
     provider: 'bb-retrieval v1 (lexical, permission-aware)',
   };
 }
@@ -633,6 +799,7 @@ export function dashboard(user: User) {
     healthScore: Math.round((verified / Math.max(1, items.length)) * 50 + (100 - avgRisk) * 0.5),
     healthDelta: recentVerified,
     reviewCount: items.filter((k) => k.status === 'Review').length,
+    onboarding: onboarding(user),
   };
 }
 
@@ -641,4 +808,31 @@ export function activity(user: User) {
     .filter((a) => a.orgId === user.orgId)
     .slice(0, 15)
     .map((a) => ({ id: a.id, title: a.action, detail: a.detail, time: relative(a.at), tone: a.tone }));
+}
+
+// ---------------------------------------------------------------- onboarding
+
+/** Getting-started checklist, computed from real data in the user's organization. */
+export function onboarding(user: User) {
+  const store = db();
+  const org = user.orgId;
+  const people = store.users.filter((u) => u.orgId === org);
+  const steps = [
+    { key: 'reviewer', title: 'Add a reviewer', detail: 'Someone other than the expert must verify knowledge.', href: '/admin',
+      done: people.some((u) => ['Reviewer', 'Manager'].includes(u.role) || (u.role === 'Admin' && u.id !== user.id)) },
+    { key: 'successor', title: 'Add a successor', detail: 'The person who will take over the knowledge.', href: '/admin',
+      done: people.some((u) => u.role === 'Successor') },
+    { key: 'interview', title: 'Capture knowledge in an interview', detail: 'Text or voice. A handover document is generated at the end.', href: '/interview',
+      done: store.interviews.some((i) => i.orgId === org && i.status === 'Completed') },
+    { key: 'verify', title: 'Verify a knowledge item', detail: 'A reviewer approves it in the review queue.', href: '/review',
+      done: store.knowledge.some((k) => k.orgId === org && k.status === 'Verified') },
+    { key: 'evidence', title: 'Upload supporting evidence', detail: 'Link a document to a knowledge item.', href: '/documents',
+      done: store.documents.some((d) => d.orgId === org && (d.linkedKnowledgeIds ?? []).length > 0) },
+    { key: 'transfer', title: 'Plan a transfer', detail: 'Assign a successor and a task sequence.', href: '/transfers',
+      done: store.transfers.some((t) => t.orgId === org) },
+    { key: 'ask', title: 'Ask the assistant', detail: 'Get a cited answer from verified knowledge.', href: '/assistant',
+      done: store.audit.some((a) => a.orgId === org && a.action === 'Assistant query') },
+  ];
+  const completed = steps.filter((s) => s.done).length;
+  return { steps, completed, total: steps.length, done: completed === steps.length };
 }

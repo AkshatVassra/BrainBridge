@@ -182,3 +182,60 @@ test('document ingestion extracts text and is tenant scoped', async () => {
   assert.equal((await post('u-maya', '/api/documents', { name: 'evil.exe', text: 'x' })).status, 422);
   assert.ok(!(await get('u-gwen', '/api/documents')).data.some((x) => x.name === 'vendor.txt'));
 });
+
+test('workspace settings: admin-only, validated, enforced', async () => {
+  assert.equal((await patch('u-theo', '/api/org', { settings: { showCitations: false } })).status, 403);
+  assert.equal((await patch('u-priya', '/api/org', { settings: { reviewIntervalDays: 7 } })).status, 422);
+  const r = await patch('u-priya', '/api/org', { settings: { showCitations: false, reviewIntervalDays: 30, requireReviewNote: true } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.settings.showCitations, false);
+  assert.equal((await get('u-theo', '/api/session')).data.settings.reviewIntervalDays, 30);
+  const rag = (await post('u-samira', '/api/assistant/ask', { question: 'How does payment reconciliation work?' })).data;
+  assert.equal(rag.citations.length, 0);
+  assert.doesNotMatch(rag.answer, /\[1\]/);
+  // Review note required when rejecting.
+  assert.equal((await patch('u-marcus', '/api/knowledge/k-5', { decision: 'reject' })).status, 422);
+  assert.equal((await patch('u-gwen', '/api/org', { name: 'Hijack' })).data.org.name, 'Hijack', 'Gwen renames only her own org');
+  assert.equal((await get('u-priya', '/api/org')).data.org.name, 'Acme Payments');
+  await patch('u-gwen', '/api/org', { name: 'Globex Logistics' });
+  await patch('u-priya', '/api/org', { settings: { showCitations: true, reviewIntervalDays: 90, requireReviewNote: false } });
+});
+
+test('documents: preview, link, unlink, delete, tenant scoped', async () => {
+  const up = (await post('u-maya', '/api/documents', { name: 'recon-notes.txt', text: 'Reconciliation notes for month end settlements.', knowledgeId: 'k-1' })).data;
+  assert.equal(up.linkedItems, 1);
+  const detail = (await get('u-maya', `/api/documents/${up.id}`)).data;
+  assert.match(detail.text, /month end/);
+  assert.equal((await get('u-gwen', `/api/documents/${up.id}`)).status, 404);
+  assert.equal((await patch('u-gwen', `/api/documents/${up.id}`, { unlink: 'k-1' })).status, 404);
+  assert.equal((await patch('u-maya', `/api/documents/${up.id}`, { link: 'k-g1' })).status, 404, 'cannot link another tenant item');
+  const k1 = (await get('u-maya', '/api/knowledge/k-1')).data;
+  assert.ok(k1.documents.some((d) => d.id === up.id));
+  assert.equal((await patch('u-maya', `/api/documents/${up.id}`, { unlink: 'k-1' })).data.linkedItems, 0);
+  assert.equal((await call('u-theo', 'DELETE', `/api/documents/${up.id}`)).status, 403, 'employee cannot delete others\' uploads');
+  assert.equal((await call('u-maya', 'DELETE', `/api/documents/${up.id}`)).status, 200);
+  assert.equal((await get('u-maya', `/api/documents/${up.id}`)).status, 404);
+});
+
+test('knowledge lifecycle: submit, archive, restore, outdated', async () => {
+  assert.equal((await patch('u-ari', '/api/knowledge/k-5', { decision: 'submit' })).data.status, 'Review');
+  assert.equal((await patch('u-theo', '/api/knowledge/k-1', { decision: 'archive' })).status, 403);
+  assert.equal((await patch('u-marcus', '/api/knowledge/k-3', { decision: 'mark_outdated' })).data.status, 'Outdated');
+  assert.equal((await patch('u-marcus', '/api/knowledge/k-3', { decision: 'archive' })).data.status, 'Archived');
+  assert.ok(!(await get('u-priya', '/api/knowledge')).data.some((k) => k.id === 'k-3'), 'archived hidden by default');
+  assert.ok((await get('u-priya', '/api/knowledge?status=Archived')).data.some((k) => k.id === 'k-3'));
+  assert.equal((await patch('u-marcus', '/api/knowledge/k-3', { decision: 'restore' })).data.status, 'Draft');
+});
+
+test('people: remove teammate, last-admin guard, onboarding checklist', async () => {
+  const sum = (await get('u-priya', '/api/dashboard/summary')).data;
+  assert.equal(sum.onboarding.total, 7);
+  assert.ok(sum.onboarding.steps.find((s) => s.key === 'reviewer').done);
+  assert.equal((await patch('u-priya', '/api/users/u-priya', { role: 'Employee' })).status, 422, 'last admin cannot demote self');
+  assert.equal((await call('u-priya', 'DELETE', '/api/users/u-priya')).status, 422);
+  assert.equal((await call('u-theo', 'DELETE', '/api/users/u-ari')).status, 403);
+  assert.equal((await call('u-gwen', 'DELETE', '/api/users/u-ari')).status, 404);
+  assert.equal((await call('u-priya', 'DELETE', '/api/users/u-helen')).status, 200);
+  assert.ok(!(await get('u-priya', '/api/users')).data.some((u) => u.id === 'u-helen'));
+  await post('u-priya', '/api/admin/reset');
+});

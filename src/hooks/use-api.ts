@@ -10,6 +10,7 @@ export interface KnowledgeItem {
   steps: string[]; exceptions: string[]; contacts: string[]; gaps: string[];
   source?: string | null; sourceInterviewId?: string | null; verifiedAt?: string | null; verifiedBy?: string | null;
   reviewNote?: string | null; versions: { version: number; editedBy: string; at: string | null }[];
+  documents: { id: string; name: string; type: string; status: string }[];
 }
 export interface Risk {
   id: string; title: string; owner: string; ownerId: string; level: string; score: number; area: string; summary: string;
@@ -24,11 +25,18 @@ export interface Transfer {
 }
 export interface Document {
   id: string; name: string; type: string; status: string; size: string; updatedAt: string; linkedItems: number; area: string; preview: string;
+  uploadedBy: string; uploadedById: string; words: number;
+  linked: { id: string; title: string; status: string }[];
 }
+export interface DocumentDetail extends Document { text: string; truncated: boolean }
 export interface Activity { id: string; title: string; detail: string; time: string; tone: string }
 export interface DashboardSummary {
   areas: number; items: number; verified: number; criticalRisks: number; activeTransfers: number;
   healthScore: number; healthDelta: number; reviewCount: number;
+  onboarding: {
+    steps: { key: string; title: string; detail: string; href: string; done: boolean }[];
+    completed: number; total: number; done: boolean;
+  };
 }
 export interface Interview {
   id: string; area: string; topic: string; mode: string; status: 'In Progress' | 'Completed'; progress: number;
@@ -37,12 +45,23 @@ export interface Interview {
   currentQuestion: { slot?: string; text: string } | null; knowledgeId: string | null; provider: string; updatedAt: string;
 }
 export interface SessionUser { id: string; name: string; email: string; role: string; team: string }
+export interface OrgSettings {
+  reviewIntervalDays: 30 | 60 | 90 | 180;
+  showCitations: boolean;
+  allowResume: boolean;
+  defaultInterviewMode: 'text' | 'voice';
+  requireReviewNote: boolean;
+}
 export interface Session {
-  user: SessionUser; org: { id: string; name: string; plan: string };
+  user: SessionUser; org: { id: string; name: string; plan: string }; settings: OrgSettings;
+}
+export interface OrgInfo {
+  org: { id: string; name: string; plan: string }; settings: OrgSettings;
+  stats?: { people: number; items: number; documents: number; interviews: number };
 }
 export interface OrgUser extends SessionUser { orgId: string; ownedItems: number }
 export interface AskResult {
-  answer: string; confidence: string; sources: string[]; provider: string;
+  answer: string; confidence: string; sources: string[]; provider: string; citationsHidden?: boolean;
   citations: { n: number; id: string; title: string; owner: string; verifiedAt: string | null }[];
 }
 
@@ -91,6 +110,41 @@ export const useListDocuments = () => useGet<Document[]>(['documents'], '/api/do
 export const useListActivity = () => useGet<Activity[]>(['activity'], '/api/activity');
 export const useListInterviews = () => useGet<Interview[]>(['interviews'], '/api/interviews');
 export const useListUsers = () => useGet<OrgUser[]>(['users'], '/api/users');
+export const useOrg = () => useGet<OrgInfo>(['org'], '/api/org');
+export const useDocument = (id: string | null) => useGet<DocumentDetail>(['document', id], `/api/documents/${id}`, Boolean(id));
+
+export function useUpdateOrg() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (data: { name?: string; settings?: Partial<OrgSettings> }) => api<OrgInfo>('/api/org', { method: 'PATCH', body: data }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateDocument() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, ...data }: { id: string; link?: string; unlink?: string; area?: string }) =>
+      api<Document>(`/api/documents/${id}`, { method: 'PATCH', body: data }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteDocument() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/documents/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveUser() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (id: string) => api(`/api/users/${id}`, { method: 'DELETE' }),
+    onSuccess: invalidate,
+  });
+}
 
 export function useLogin() {
   return useMutation({
@@ -190,7 +244,7 @@ export function useCompleteInterview() {
 export function useUploadDocument() {
   const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: (data: { name: string; text?: string; base64?: string; sizeBytes: number; area?: string }) =>
+    mutationFn: (data: { name: string; text?: string; base64?: string; sizeBytes: number; area?: string; knowledgeId?: string }) =>
       api<Document>('/api/documents', { method: 'POST', body: data }),
     onSuccess: invalidate,
   });

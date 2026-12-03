@@ -13,7 +13,32 @@ import { buildSeed } from './seed';
 export type Role = 'Admin' | 'Manager' | 'Reviewer' | 'Employee' | 'Successor' | 'HR';
 export type KnowledgeStatus = 'Draft' | 'Review' | 'Verified' | 'Outdated' | 'Archived' | 'Rejected';
 
-export interface Org { id: string; name: string; plan: string }
+export interface OrgSettings {
+  /** Days until an approved item is due for re-verification. */
+  reviewIntervalDays: 30 | 60 | 90 | 180;
+  /** Show numbered source citations in assistant answers. */
+  showCitations: boolean;
+  /** Let people pause interviews and resume them later. */
+  allowResume: boolean;
+  /** Mode pre-selected when starting an interview. */
+  defaultInterviewMode: 'text' | 'voice';
+  /** Require a note when a reviewer rejects or requests changes. */
+  requireReviewNote: boolean;
+}
+
+export const DEFAULT_ORG_SETTINGS: OrgSettings = {
+  reviewIntervalDays: 90,
+  showCitations: true,
+  allowResume: true,
+  defaultInterviewMode: 'text',
+  requireReviewNote: false,
+};
+
+export interface Org { id: string; name: string; plan: string; settings?: Partial<OrgSettings> }
+
+export function orgSettings(org?: Org): OrgSettings {
+  return { ...DEFAULT_ORG_SETTINGS, ...(org?.settings ?? {}) };
+}
 export interface User { id: string; orgId: string; name: string; email: string; role: Role; team: string; passwordHash?: string }
 
 export interface KnowledgeVersion {
@@ -99,6 +124,8 @@ export interface DocumentRecord {
   text: string;
   uploadedBy: string;
   updatedAt: string;
+  /** Knowledge items this document is evidence for. */
+  linkedKnowledgeIds?: string[];
 }
 
 export interface AuditEvent {
@@ -138,13 +165,20 @@ declare global {
 }
 const blobState = (globalThis.__bbBlob ??= { etag: null, dirty: false });
 
+/** Fill fields added after a store was first written, so older data keeps working. */
+function normalize(data: StoreShape): StoreShape {
+  for (const d of data.documents) d.linkedKnowledgeIds ??= [];
+  for (const o of data.orgs) o.settings ??= {};
+  return data;
+}
+
 function load(): StoreShape {
   if (globalThis.__bbStore) return globalThis.__bbStore;
   let data: StoreShape | null = null;
   if (!useBlob) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dataFile, 'utf8')) as StoreShape;
-      if (parsed.version === STORE_VERSION) data = parsed;
+      if (parsed.version === STORE_VERSION) data = normalize(parsed);
     } catch {
       /* first run */
     }
@@ -193,7 +227,7 @@ export async function syncIn() {
   }
   if (res.statusCode === 304) return;
   const parsed = JSON.parse(await new Response(res.stream).text()) as StoreShape;
-  globalThis.__bbStore = parsed.version === STORE_VERSION ? parsed : buildSeed();
+  globalThis.__bbStore = parsed.version === STORE_VERSION ? normalize(parsed) : buildSeed();
   // Compressed reads report a weak ETag (W/"..."); conditional writes need the strong form.
   blobState.etag = res.blob.etag.replace(/^W\//, '');
   if (parsed.version !== STORE_VERSION) blobState.dirty = true;
