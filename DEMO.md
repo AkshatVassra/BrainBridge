@@ -2,8 +2,22 @@
 
 Live app: https://brainbridge-self.vercel.app · Use **Chrome or Edge** (voice needs them).
 
+## Demo accounts
+All seeded accounts use the password **`BrainBridge@2026`**. Sign out (user card, bottom-left → **Sign out**) to switch person.
+
+| Person | Email | Role |
+|---|---|---|
+| Priya Shah | priya@acme.test | Admin |
+| Dana Ruiz | dana@acme.test | Manager |
+| Marcus Hill | marcus@acme.test | Reviewer |
+| Theo Brooks | theo@acme.test | Employee (the expert) |
+| Samira Okafor | samira@acme.test | Successor |
+| Gwen Ito | gwen@globex.test | Admin of a different company |
+
+Anyone can also **Create an organization** on the sign-in page; they become its Admin and can add teammates under Administration.
+
 ## Before you present
-1. Open the app, click the user card (bottom-left) → **Priya Shah (Admin)** → Administration → **Reset demo data**.
+1. Sign in as **priya@acme.test** → Administration → **Reset demo data** (only resets the two demo companies).
 2. Allow the microphone once on the AI Interview page (browser address bar).
 3. Check speakers are on. If the room mic or Wi-Fi is unreliable, use **Use sample answer** for each question.
 
@@ -20,10 +34,11 @@ Live app: https://brainbridge-self.vercel.app · Use **Chrome or Edge** (voice n
 | 7 | **Dana** (Manager) | **Transfers** | Open *Payments platform continuity*, then as Samira click tasks to *Completed*; as Marcus **Verify readiness** | "The successor proves readiness with evidence." |
 | 8 | Dana | **Risk** | Show *Payments platform* score dropped | "Continuity verified. Risk is down." |
 
-**Bonus (security):** switch to **Gwen (Globex)**: she sees none of Acme's data. Tenant isolation is enforced on the server.
+**Bonus (security):** sign in as **Gwen (Globex)**: she sees none of Acme's data. Tenant isolation is enforced on the server.
 
 ## Likely questions
 - **Is the AI a real LLM?** The interview engine and retrieval are deterministic and provider-free, so the demo never depends on an API key. They sit behind an interface, so an LLM (e.g. Claude) can replace them without changing the business logic. The spec calls for replaceable AI providers.
 - **Where is voice processed?** In the browser (Web Speech API). Voice only produces text, so voice and typed interviews share the same logic.
-- **Data storage?** A JSON store scoped by organization for the demo; the PostgreSQL schema is in `database/migrations`.
+- **Data storage?** Organization-scoped data saved in Vercel Blob on the live site (a local file when run locally); the PostgreSQL schema is in `database/migrations`.
+- **Login security?** Passwords are hashed with scrypt; sessions are signed, HTTP-only cookies; every API call re-checks the user and their organization on the server.
 - **Tests?** `npm test` runs end-to-end API tests: tenant isolation, roles, interview → review → assistant, risk after transfer, documents, handover export.

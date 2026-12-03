@@ -22,7 +22,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useGetDashboardSummary, useHealthCheck, useListActivity, useSession, useSwitchUser } from '@/hooks/use-api';
+import { useGetDashboardSummary, useHealthCheck, useListActivity, useLogout, useSession } from '@/hooks/use-api';
 import { productLoop } from '@/lib/workflow';
 import { cn } from '@/lib/utils';
 
@@ -56,6 +56,13 @@ const navItems: NavItem[] = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  // Sign-in pages render without the app chrome (and without calling protected APIs).
+  if (pathname === '/login' || pathname === '/signup') return <>{children}</>;
+  return <AppShell>{children}</AppShell>;
+}
+
+function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -64,7 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const summary = useGetDashboardSummary();
   const activity = useListActivity();
   const session = useSession();
-  const switchUser = useSwitchUser();
+  const logout = useLogout();
   const me = session.data?.user;
   const initials = (me?.name ?? '··').split(' ').map((p) => p[0]).join('').slice(0, 2);
 
@@ -210,29 +217,22 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="absolute bottom-full left-0 mb-2 w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 shadow-xl animate-rise z-50">
               <div className="text-xs font-bold text-[hsl(var(--foreground))]">{me?.name}</div>
               <div className="text-[11px] text-[hsl(var(--muted-foreground))] truncate">{me?.email} · {session.data?.org.name}</div>
-              <div className="mt-2 pt-2 border-t border-[hsl(var(--border))]">
-                <div className="mb-1 font-mono text-[9px] font-bold uppercase tracking-[.13em] text-[hsl(var(--muted-foreground))]">
-                  Demo: sign in as
-                </div>
-                <div className="max-h-64 space-y-0.5 overflow-y-auto">
-                  {(session.data?.demoUsers ?? []).map((u) => (
-                    <button
-                      key={u.id}
-                      data-testid={`button-switch-user-${u.id}`}
-                      disabled={switchUser.isPending}
-                      onClick={() => switchUser.mutate(u.id, { onSuccess: () => setUserMenuOpen(false) })}
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs hover:bg-[hsl(var(--muted))]',
-                        u.id === me?.id && 'bg-[hsl(var(--primary)/.1)] font-bold text-[hsl(var(--primary))]'
-                      )}
-                    >
-                      <span className="truncate">{u.name}</span>
-                      <span className="ml-2 shrink-0 text-[10px] text-[hsl(var(--muted-foreground))]">
-                        {u.role}{u.org !== session.data?.org.name ? ` · ${u.org}` : ''}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+              <div className="mt-2 space-y-1 border-t border-[hsl(var(--border))] pt-2">
+                <Link
+                  href="/admin"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block py-1 text-xs font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+                >
+                  Workspace settings
+                </Link>
+                <button
+                  data-testid="button-sign-out"
+                  disabled={logout.isPending}
+                  onClick={() => logout.mutate(undefined, { onSettled: () => (window.location.href = '/login') })}
+                  className="w-full py-1 text-left text-xs font-semibold text-[hsl(var(--destructive))] hover:opacity-80"
+                >
+                  Sign out
+                </button>
               </div>
             </div>
           )}

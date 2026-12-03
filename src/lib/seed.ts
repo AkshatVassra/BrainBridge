@@ -1,4 +1,8 @@
 import type { KnowledgeRecord, StoreShape, User } from './store';
+import { hashPassword } from './password';
+
+/** Password for every seeded demo account (documented in DEMO.md). */
+export const DEMO_PASSWORD = 'BrainBridge@2026';
 
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
@@ -131,12 +135,12 @@ export function buildSeed(): StoreShape {
   ];
 
   return {
-    version: 2,
+    version: 3,
     orgs: [
       { id: ACME, name: 'Acme Payments', plan: 'Growth' },
       { id: GLOBEX, name: 'Globex Logistics', plan: 'Starter' },
     ],
-    users,
+    users: users.map((u) => ({ ...u, passwordHash: hashPassword(DEMO_PASSWORD) })),
     knowledge,
     interviews: [],
     transfers: [

@@ -39,7 +39,6 @@ export interface Interview {
 export interface SessionUser { id: string; name: string; email: string; role: string; team: string }
 export interface Session {
   user: SessionUser; org: { id: string; name: string; plan: string };
-  demoUsers: { id: string; name: string; role: string; org?: string }[];
 }
 export interface OrgUser extends SessionUser { orgId: string; ownedItems: number }
 export interface AskResult {
@@ -54,6 +53,11 @@ async function api<T>(url: string, init?: { method?: string; body?: unknown }): 
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && typeof window !== 'undefined' && !url.startsWith('/api/auth/')) {
+    // Stale or invalid session: clear the cookie, then go to sign-in.
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+  }
   if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   return data as T;
 }
@@ -88,10 +92,32 @@ export const useListActivity = () => useGet<Activity[]>(['activity'], '/api/acti
 export const useListInterviews = () => useGet<Interview[]>(['interviews'], '/api/interviews');
 export const useListUsers = () => useGet<OrgUser[]>(['users'], '/api/users');
 
-export function useSwitchUser() {
+export function useLogin() {
+  return useMutation({
+    mutationFn: (data: { email: string; password: string }) => api<Session>('/api/auth/login', { method: 'POST', body: data }),
+  });
+}
+
+export function useSignup() {
+  return useMutation({
+    mutationFn: (data: { name: string; email: string; password: string; organization: string }) =>
+      api<Session>('/api/auth/signup', { method: 'POST', body: data }),
+  });
+}
+
+export function useLogout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api('/api/auth/logout', { method: 'POST' }),
+    onSuccess: () => qc.clear(),
+  });
+}
+
+export function useAddUser() {
   const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: (userId: string) => api<Session>('/api/session', { method: 'POST', body: { userId } }),
+    mutationFn: (data: { name: string; email: string; password: string; role: string; team?: string }) =>
+      api<OrgUser>('/api/users', { method: 'POST', body: data }),
     onSuccess: invalidate,
   });
 }

@@ -19,7 +19,7 @@ import {
   LoadingRows,
   PageHeader,
 } from '@/components/common';
-import { useListActivity, useListUsers, useResetDemo, useSession, useSetRole } from '@/hooks/use-api';
+import { useAddUser, useListActivity, useListUsers, useResetDemo, useSession, useSetRole } from '@/hooks/use-api';
 import { workspaceRoles } from '@/lib/workflow';
 import { cn } from '@/lib/utils';
 
@@ -35,8 +35,12 @@ export default function AdminPage() {
   const reset = useResetDemo();
   const [adminMsg, setAdminMsg] = useState('');
   const isAdmin = session.data?.user.role === 'Admin';
-  const [invited, setInvited] = useState<Person[]>([]);
-  const people: (Person & { id?: string; ownedItems?: number })[] = [...(usersQuery.data ?? []), ...invited];
+  const isDemoOrg = ['org-acme', 'org-globex'].includes(session.data?.org.id ?? '');
+  const addUser = useAddUser();
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const people: (Person & { id?: string; ownedItems?: number })[] = usersQuery.data ?? [];
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('Employee');
@@ -54,6 +58,8 @@ export default function AdminPage() {
           <Button
             variant="secondary"
             data-testid="button-invite-user"
+            disabled={!isAdmin}
+            title={isAdmin ? undefined : 'Only Admins can add people'}
             onClick={() => {
               setTab('People');
               setInviteOpen(true);
@@ -67,7 +73,7 @@ export default function AdminPage() {
       {adminMsg && (
         <div className="mb-4 rounded-lg bg-[hsl(var(--primary)/.1)] px-4 py-3 text-sm text-[hsl(var(--primary))]">{adminMsg}</div>
       )}
-      {isAdmin && (
+      {isAdmin && isDemoOrg && (
         <div className="mb-4 flex justify-end">
           <Button
             variant="ghost"
@@ -153,7 +159,7 @@ export default function AdminPage() {
                 </select>
               ) : (
                 <Badge tone={person.role === 'Admin' ? 'gold' : person.role === 'Reviewer' ? 'teal' : 'neutral'}>
-                  {person.id ? person.role : `${person.role} · invited`}
+                  {person.role}
                 </Badge>
               )}
             </div>
@@ -295,7 +301,10 @@ export default function AdminPage() {
       {inviteOpen && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[hsl(210_24%_17%/.35)] p-4">
           <div className="w-full max-w-md rounded-2xl bg-[hsl(var(--card))] p-6 shadow-2xl">
-            <h2 className="text-xl font-bold">Invite a teammate</h2>
+            <h2 className="text-xl font-bold">Add a teammate</h2>
+            <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+              They sign in with this email and initial password. Share it with them securely.
+            </p>
             <label className="mt-5 block text-xs font-bold" htmlFor="invite-name">
               Name
             </label>
@@ -304,6 +313,29 @@ export default function AdminPage() {
               data-testid="input-invite-name"
               value={inviteName}
               onChange={(event) => setInviteName(event.target.value)}
+              className="mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] px-3 text-sm outline-none"
+            />
+            <label className="mt-4 block text-xs font-bold" htmlFor="invite-email">
+              Work email
+            </label>
+            <input
+              id="invite-email"
+              type="email"
+              data-testid="input-invite-email"
+              value={inviteEmail}
+              onChange={(event) => setInviteEmail(event.target.value)}
+              className="mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] px-3 text-sm outline-none"
+            />
+            <label className="mt-4 block text-xs font-bold" htmlFor="invite-password">
+              Initial password <span className="font-normal text-[hsl(var(--muted-foreground))]">(8+ characters)</span>
+            </label>
+            <input
+              id="invite-password"
+              type="password"
+              autoComplete="new-password"
+              data-testid="input-invite-password"
+              value={invitePassword}
+              onChange={(event) => setInvitePassword(event.target.value)}
               className="mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] px-3 text-sm outline-none"
             />
             <label className="mt-4 block text-xs font-bold" htmlFor="invite-role">
@@ -320,21 +352,30 @@ export default function AdminPage() {
                 <option key={role}>{role}</option>
               ))}
             </select>
+            {inviteError && <p className="mt-3 text-xs text-[hsl(var(--destructive))]">{inviteError}</p>}
             <div className="mt-6 flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setInviteOpen(false)}>
                 Cancel
               </Button>
               <Button
                 data-testid="button-submit-invite"
-                disabled={!inviteName.trim()}
-                onClick={() => {
-                  setInvited((current) => [
-                    ...current,
-                    { name: inviteName.trim(), team: 'Invitation pending', role: inviteRole },
-                  ]);
-                  setInviteName('');
-                  setInviteOpen(false);
-                }}
+                disabled={!inviteName.trim() || !inviteEmail.trim() || invitePassword.length < 8 || addUser.isPending}
+                onClick={() =>
+                  addUser.mutate(
+                    { name: inviteName.trim(), email: inviteEmail.trim(), password: invitePassword, role: inviteRole },
+                    {
+                      onSuccess: (u) => {
+                        setAdminMsg(`${u.name} can now sign in as ${u.email}.`);
+                        setInviteName('');
+                        setInviteEmail('');
+                        setInvitePassword('');
+                        setInviteError('');
+                        setInviteOpen(false);
+                      },
+                      onError: (e) => setInviteError(e.message),
+                    }
+                  )
+                }
               >
                 Add to workspace
               </Button>

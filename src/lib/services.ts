@@ -3,6 +3,7 @@
  * and only ever touches records with `orgId === user.orgId`.
  */
 import { HttpError, requireRole } from './auth';
+import { hashPassword, verifyPassword } from './password';
 import {
   audit, db, mutate, newId,
   type DocumentRecord, type InterviewRecord, type KnowledgeRecord, type Role,
@@ -82,11 +83,56 @@ export function sessionInfo(user: User) {
   return {
     user: { id: user.id, name: user.name, email: user.email, role: user.role, team: user.team },
     org,
-    // Demo switcher: every seeded user, grouped by org, so tenant isolation can be shown.
-    demoUsers: store.users.map((u) => ({
-      id: u.id, name: u.name, role: u.role, org: store.orgs.find((o) => o.id === u.orgId)?.name,
-    })),
   };
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function validateAccount(input: { name?: string; email?: string; password?: string }) {
+  const name = String(input.name ?? '').trim();
+  const email = String(input.email ?? '').trim().toLowerCase();
+  const password = String(input.password ?? '');
+  if (name.length < 2) throw new HttpError(422, 'Enter your full name.');
+  if (!EMAIL_RE.test(email)) throw new HttpError(422, 'Enter a valid email address.');
+  if (password.length < 8) throw new HttpError(422, 'Password must be at least 8 characters.');
+  if (db().users.some((u) => u.email.toLowerCase() === email)) throw new HttpError(409, 'An account with this email already exists.');
+  return { name, email, password };
+}
+
+export function login(input: { email?: string; password?: string }) {
+  const email = String(input.email ?? '').trim().toLowerCase();
+  const user = db().users.find((u) => u.email.toLowerCase() === email);
+  if (!user || !verifyPassword(String(input.password ?? ''), user.passwordHash)) {
+    throw new HttpError(401, 'Incorrect email or password.');
+  }
+  return user;
+}
+
+/** Sign-up creates a new organization (tenant) with the person as its Admin. */
+export function signup(input: { name?: string; email?: string; password?: string; organization?: string }) {
+  const { name, email, password } = validateAccount(input);
+  const orgName = String(input.organization ?? '').trim();
+  if (orgName.length < 2) throw new HttpError(422, 'Enter your organization name.');
+  return mutate((store) => {
+    const org = { id: newId('org'), name: orgName, plan: 'Trial' };
+    const user: User = { id: newId('u'), orgId: org.id, name, email, role: 'Admin', team: 'Administration', passwordHash: hashPassword(password) };
+    store.orgs.push(org);
+    store.users.push(user);
+    audit(store, org.id, user.id, 'Organization created', `${name} created ${orgName}`, 'success');
+    return user;
+  });
+}
+
+/** Admins add teammates to their own organization with an initial password. */
+export function addUser(user: User, input: { name?: string; email?: string; password?: string; role?: Role; team?: string }) {
+  requireRole(user, ['Admin'], 'add people');
+  const { name, email, password } = validateAccount(input);
+  const role = (['Admin', 'Manager', 'Reviewer', 'Employee', 'Successor', 'HR'] as Role[]).includes(input.role as Role) ? (input.role as Role) : 'Employee';
+  return mutate((store) => {
+    const u: User = { id: newId('u'), orgId: user.orgId, name, email, role, team: String(input.team ?? '').trim() || 'General', passwordHash: hashPassword(password) };
+    store.users.push(u);
+    audit(store, user.orgId, user.id, 'Teammate added', `${name} joined as ${role}`, 'violet');
+    return { id: u.id, name: u.name, email: u.email, role: u.role, team: u.team };
+  });
 }
 
 export function listUsers(user: User) {
@@ -94,7 +140,7 @@ export function listUsers(user: User) {
   return store.users
     .filter((u) => u.orgId === user.orgId)
     .map((u) => ({
-      ...u,
+      id: u.id, orgId: u.orgId, name: u.name, email: u.email, role: u.role, team: u.team,
       ownedItems: store.knowledge.filter((k) => k.ownerId === u.id && k.orgId === user.orgId).length,
     }));
 }
@@ -106,7 +152,7 @@ export function setUserRole(user: User, targetId: string, role: Role) {
     if (!target) throw new HttpError(404, 'User not found');
     target.role = role;
     audit(store, user.orgId, user.id, 'Role changed', `${target.name} is now ${role}`, 'violet');
-    return target;
+    return { id: target.id, name: target.name, email: target.email, role: target.role, team: target.team };
   });
 }
 
@@ -406,9 +452,10 @@ export function createInterview(user: User, input: { area?: string; topic?: stri
   const topic = String(input.topic ?? '').trim() || area;
   return mutate((store) => {
     const now = new Date().toISOString();
-    const first = openingQuestion(topic);
+    const iid = newId('i');
+    const first = openingQuestion(topic, iid);
     const i: InterviewRecord = {
-      id: newId('i'), orgId: user.orgId, userId: user.id, area, topic,
+      id: iid, orgId: user.orgId, userId: user.id, area, topic,
       mode: input.mode === 'voice' ? 'voice' : 'text', status: 'In Progress',
       messages: [{ role: 'assistant', slot: first.slot, text: first.text, at: now }],
       coverage: {}, askedSlots: [first.slot], provider: INTERVIEW_PROVIDER, createdAt: now, updatedAt: now,

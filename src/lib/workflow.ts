@@ -150,6 +150,8 @@ export const sampleAnswers: Record<string, string> = {
     'I escalate to the payments on-call lead on Slack and email the processor account manager with the incident id. The finance controller needs a heads-up if settlement could be delayed.',
   tools:
     'I rely on the processor status dashboard, the monitoring console for latency, the failover script in the ops repository, and the incident runbook. Only I have the processor portal admin login, which is a risk.',
+  lessons:
+    'The most common mistake is failing back too early. I learned the hard way that you should always wait for thirty minutes of stable latency, and never fail back during peak hours.',
   readiness:
     'A successor is ready when they can run a failover drill in staging on their own, explain the EU exception, and fail back safely without me. I would want to see them do one drill with evidence.',
 };

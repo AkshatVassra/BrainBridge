@@ -6,10 +6,28 @@ import assert from 'node:assert/strict';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 
+const PASSWORD = 'BrainBridge@2026';
+const sessions = new Map();
+const emailOf = (id) => `${id.slice(2)}@${['u-gwen', 'u-omar'].includes(id) ? 'globex' : 'acme'}.test`;
+async function cookieFor(user) {
+  if (user === null) return '';
+  if (user.startsWith('bb_session=')) return user;
+  if (!sessions.has(user)) {
+    const res = await fetch(BASE + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: emailOf(user), password: PASSWORD }),
+    });
+    assert.equal(res.status, 200, `login ${user}`);
+    sessions.set(user, res.headers.get('set-cookie').split(';')[0]);
+  }
+  return sessions.get(user);
+}
+
 async function call(user, method, path, body) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { cookie: `bb_user=${user}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+    headers: { cookie: await cookieFor(user), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   return { status: res.status, data: await res.json().catch(() => null) };
@@ -21,6 +39,39 @@ const patch = (u, p, b) => call(u, 'PATCH', p, b);
 test('reset demo data (admin only)', async () => {
   assert.equal((await post('u-theo', '/api/admin/reset')).status, 403);
   assert.equal((await post('u-priya', '/api/admin/reset')).status, 201);
+});
+
+test('authentication: sign-in required, wrong password rejected', async () => {
+  assert.equal((await get(null, '/api/knowledge')).status, 401);
+  assert.equal((await get('bb_session=u-priya.9999999999999.forged', '/api/knowledge')).status, 401);
+  const bad = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'priya@acme.test', password: 'wrong-password' }) });
+  assert.equal(bad.status, 401);
+  const me = (await get('u-priya', '/api/session')).data;
+  assert.equal(me.user.email, 'priya@acme.test');
+  assert.equal(me.demoUsers, undefined);
+  const users = (await get('u-priya', '/api/users')).data;
+  assert.ok(users.every((u) => u.passwordHash === undefined), 'password hashes never leave the server');
+});
+
+test('sign-up creates an isolated organization; admin can add teammates', async () => {
+  const email = `owner-${Date.now()}@example.test`;
+  const res = await fetch(BASE + '/api/auth/signup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Test Owner', email, password: 'longenough1', organization: 'Initech Test' }) });
+  assert.equal(res.status, 201);
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const me = (await get(cookie, '/api/session')).data;
+  assert.equal(me.user.role, 'Admin');
+  assert.equal(me.org.name, 'Initech Test');
+  assert.equal((await get(cookie, '/api/knowledge')).data.length, 0, 'new org starts empty');
+  const dup = await fetch(BASE + '/api/auth/signup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'X Y', email, password: 'longenough1', organization: 'Other' }) });
+  assert.equal(dup.status, 409);
+  const mate = await post(cookie, '/api/users', { name: 'Team Mate', email: `mate-${Date.now()}@example.test`, password: 'longenough2', role: 'Reviewer' });
+  assert.equal(mate.status, 201);
+  assert.equal((await get(cookie, '/api/users')).data.length, 2);
+  assert.equal((await post('u-theo', '/api/users', { name: 'No Way', email: 'nope@example.test', password: 'longenough3' })).status, 403);
+  // Reset of demo data keeps signed-up workspaces.
+  assert.equal((await post(cookie, '/api/admin/reset')).status, 403);
+  assert.equal((await post('u-priya', '/api/admin/reset')).status, 201);
+  assert.equal((await get(cookie, '/api/session')).data.org.name, 'Initech Test');
 });
 
 test('tenant isolation: Acme and Globex never see each other', async () => {
@@ -54,6 +105,8 @@ test('interview → extraction → review → verified → RAG answer with citat
     'I ping the payments lead on Slack and email the processor account manager with the batch id and error codes.',
     'I use the refund console, the reprocess script in the ops repo, and the ledger dashboard in the finance database.',
     'A successor is ready when they can run a reprocess drill on their own and demonstrate the duplicate-error workaround without me.',
+    'The most common mistake is retrying duplicates. I learned the hard way to always check the ledger first and never reprocess twice.',
+    'Another lesson: always tell the payments lead before reprocessing anything above ten thousand dollars, and never skip the ledger check.',
   ];
   for (const a of answers) {
     if (i.status !== 'In Progress' || !i.currentQuestion) break;
@@ -87,7 +140,7 @@ test('interview → extraction → review → verified → RAG answer with citat
   const h = (await get('u-samira', `/api/handover/${i.id}`)).data;
   assert.equal(h.status, 'Verified');
   assert.ok(h.steps.length >= 2 && h.readiness.length >= 3 && h.transcript.length >= 3);
-  const docx = await fetch(`${BASE}/api/handover/${i.id}/docx`, { headers: { cookie: 'bb_user=u-samira' } });
+  const docx = await fetch(`${BASE}/api/handover/${i.id}/docx`, { headers: { cookie: await cookieFor('u-samira') } });
   assert.equal(docx.status, 200);
   assert.match(docx.headers.get('content-type'), /wordprocessingml/);
   const bytes = Buffer.from(await docx.arrayBuffer());
