@@ -1,11 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getDbKnowledgeList } from '@/lib/db';
+import { handle } from '@/lib/auth';
+import { listKnowledge } from '@/lib/services';
 
-export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams;
-  const query = searchParams.get('query') || undefined;
-  const status = searchParams.get('status') || undefined;
-
-  const items = await getDbKnowledgeList(query, status);
-  return NextResponse.json(items);
-}
+export const GET = handle((req, user) => {
+  const sp = new URL(req.url).searchParams;
+  return listKnowledge(user, sp.get('query') || undefined, sp.get('status') || undefined);
+});

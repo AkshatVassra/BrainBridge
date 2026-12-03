@@ -1,7 +1,4 @@
-import { NextResponse } from 'next/server';
-import { getDbActivity } from '@/lib/db';
+import { handle } from '@/lib/auth';
+import { activity } from '@/lib/services';
 
-export async function GET() {
-  const activity = await getDbActivity();
-  return NextResponse.json(activity);
-}
+export const GET = handle((_req, user) => activity(user));

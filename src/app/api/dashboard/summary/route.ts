@@ -1,7 +1,4 @@
-import { NextResponse } from 'next/server';
-import { getDbDashboardSummary } from '@/lib/db';
+import { handle } from '@/lib/auth';
+import { dashboard } from '@/lib/services';
 
-export async function GET() {
-  const summary = await getDbDashboardSummary();
-  return NextResponse.json(summary);
-}
+export const GET = handle((_req, user) => dashboard(user));

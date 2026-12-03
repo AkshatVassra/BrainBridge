@@ -17,41 +17,53 @@ import {
   QueryMessage,
 } from '@/components/common';
 import { useListKnowledge } from '@/hooks/use-api';
+import { knowledgeStatuses, knowledgeTypes } from '@/lib/workflow';
 
 export default function KnowledgePage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('All');
+  const [type, setType] = useState('All');
+  const [area, setArea] = useState('All');
   const deferredSearch = useDeferredValue(search);
 
   const params = useMemo(
     () => ({
       query: deferredSearch.trim() || undefined,
-      status: status === 'All' ? undefined : (status as any),
+      status: status === 'All' ? undefined : status,
     }),
     [deferredSearch, status]
   );
 
   const knowledgeQuery = useListKnowledge(params);
-  const items = knowledgeQuery.data ?? [];
+  const sourceItems = knowledgeQuery.data ?? [];
+  const areas = useMemo(
+    () => Array.from(new Set(sourceItems.map((item) => item.area))).sort(),
+    [sourceItems]
+  );
+  const items = sourceItems.filter((item) => {
+    const matchesType = type === 'All' || item.type === type;
+    const matchesArea = area === 'All' || item.area === area;
+    return matchesType && matchesArea;
+  });
 
   return (
     <div>
       <PageHeader
-        eyebrow="Repository · 218 signals"
+        eyebrow={`Repository · ${sourceItems.length} signals`}
         title="Knowledge, with a trail."
         description="Search the organization’s reusable memory. Every item carries its owner, source, verification state, and next review date."
         action={
           <Link
             href="/interview"
             data-testid="link-capture-knowledge"
-            className="inline-flex items-center gap-2 rounded-lg bg-[hsl(var(--primary))] px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))]"
+            className="gradient-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-[hsl(var(--primary-foreground))] shadow-[0_12px_28px_-12px_hsl(var(--primary)/.9)] transition hover:brightness-[1.07]"
           >
             <Plus size={16} /> Capture knowledge
           </Link>
         }
       />
 
-      <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 sm:flex-row">
+      <div className="card-pop mb-5 flex flex-col gap-3 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3">
         <div className="relative min-w-0 flex-1">
           <Search
             className="absolute left-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]"
@@ -66,21 +78,55 @@ export default function KnowledgePage() {
             className="h-10 w-full rounded-lg bg-[hsl(var(--muted)/.65)] pl-10 pr-3 text-sm outline-none placeholder:text-[hsl(var(--muted-foreground))] focus:ring-2 focus:ring-[hsl(var(--ring)/.3)]"
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Filter size={15} className="ml-1 text-[hsl(var(--muted-foreground))]" />
-          <select
-            aria-label="Filter knowledge status"
-            data-testid="select-knowledge-status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className="h-10 rounded-lg bg-[hsl(var(--muted)/.65)] px-3 text-sm font-semibold outline-none"
-          >
-            <option>All</option>
-            <option>Verified</option>
-            <option>Review</option>
-            <option>Draft</option>
-            <option>Outdated</option>
-          </select>
+          {[
+            {
+              label: 'Status',
+              value: status,
+              set: setStatus,
+              options: knowledgeStatuses as readonly string[],
+              testid: 'select-knowledge-status',
+              aria: 'Filter knowledge status',
+            },
+            {
+              label: 'Type',
+              value: type,
+              set: setType,
+              options: knowledgeTypes as readonly string[],
+              testid: 'select-knowledge-type',
+              aria: 'Filter knowledge type',
+            },
+            {
+              label: 'Area',
+              value: area,
+              set: setArea,
+              options: areas,
+              testid: 'select-knowledge-area',
+              aria: 'Filter knowledge area',
+            },
+          ].map((filter) => (
+            <label
+              key={filter.label}
+              className="flex h-10 items-center gap-2 rounded-lg bg-[hsl(var(--muted)/.65)] pl-3 pr-2 transition focus-within:ring-2 focus-within:ring-[hsl(var(--ring)/.3)]"
+            >
+              <span className="font-mono text-[9px] font-bold uppercase tracking-[.12em] text-[hsl(var(--muted-foreground))]">
+                {filter.label}
+              </span>
+              <select
+                aria-label={filter.aria}
+                data-testid={filter.testid}
+                value={filter.value}
+                onChange={(event) => filter.set(event.target.value)}
+                className="h-full bg-transparent pr-1 text-sm font-semibold outline-none"
+              >
+                <option>All</option>
+                {filter.options.map((option) => (
+                  <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
+          ))}
         </div>
       </div>
 
@@ -89,7 +135,7 @@ export default function KnowledgePage() {
       ) : knowledgeQuery.isError ? (
         <QueryMessage error onRetry={() => knowledgeQuery.refetch()} />
       ) : items.length ? (
-        <div className="overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
+        <div className="card-pop overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
           <div className="hidden grid-cols-[1.5fr_.75fr_.75fr_.65fr_auto] gap-4 border-b border-[hsl(var(--border))] px-5 py-3 font-mono text-[10px] font-bold uppercase tracking-[.13em] text-[hsl(var(--muted-foreground))] md:grid">
             <span>Knowledge item</span>
             <span>Owner</span>
@@ -102,7 +148,7 @@ export default function KnowledgePage() {
               href={`/knowledge/${item.id}`}
               key={item.id}
               data-testid={`row-knowledge-${item.id}`}
-              className="group cv-auto grid gap-3 border-b border-[hsl(var(--border))] px-5 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.48)] md:grid-cols-[1.5fr_.75fr_.75fr_.65fr_auto] md:items-center md:gap-4"
+              className="group cv-auto relative grid gap-3 border-b border-[hsl(var(--border))] px-5 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.48)] md:grid-cols-[1.5fr_.75fr_.75fr_.65fr_auto] md:items-center md:gap-4"
             >
               <div className="flex items-start gap-3">
                 <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[hsl(var(--primary)/.1)] text-[hsl(var(--primary))]">
@@ -138,9 +184,9 @@ export default function KnowledgePage() {
               </div>
               <div className="pl-11 md:pl-0">
                 <div className="flex items-center gap-2">
-                  <div className="h-1.5 w-16 rounded-full bg-[hsl(var(--muted))]">
+                  <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[hsl(var(--muted))]">
                     <div
-                      className="h-full rounded-full bg-[hsl(var(--primary))]"
+                      className="gradient-primary h-full rounded-full"
                       style={{ width: `${item.coverage}%` }}
                     />
                   </div>

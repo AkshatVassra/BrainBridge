@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Link2,
   MessageSquareText,
@@ -14,22 +15,31 @@ import {
   Button,
   PageHeader,
 } from '@/components/common';
-import { useAskAssistant } from '@/hooks/use-api';
+import { useAskAssistant, type AskResult } from '@/hooks/use-api';
 
 export default function AssistantPage() {
   const ask = useAskAssistant();
   const [question, setQuestion] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [thread, setThread] = useState<({ question: string } & AskResult)[]>([]);
 
   const submit = () => {
     if (!question.trim()) return;
+    const asked = question;
     ask.mutate(
-      { data: { question } },
+      { data: { question: asked } },
       {
-        onSuccess: () => {
-          setRecent((current) => [question, ...current].slice(0, 3));
+        onSuccess: (result) => {
+          setRecent((current) => [asked, ...current].slice(0, 3));
+          setThread((current) => [
+            { question: asked, ...result },
+            ...current,
+          ]);
           setQuestion('');
+          setError('');
         },
+        onError: (e) => setError(e.message),
       }
     );
   };
@@ -43,10 +53,10 @@ export default function AssistantPage() {
       />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-        <section className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 sm:p-8">
+        <section className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 sm:p-8">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]">
-              <Sparkles size={19} />
+            <div className="gradient-primary grid size-11 place-items-center rounded-xl text-[hsl(var(--primary-foreground))] shadow-[0_12px_26px_-12px_hsl(var(--primary)/.9)]">
+              <Sparkles size={20} />
             </div>
             <div>
               <h2 className="font-bold">Grounded assistant</h2>
@@ -56,35 +66,60 @@ export default function AssistantPage() {
             </div>
           </div>
 
-          {ask.data ? (
-            <div className="mt-8 rounded-xl bg-[hsl(var(--muted)/.7)] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--primary))]">
-                  Answer
-                </span>
-                <Badge tone="teal">
-                  <ShieldCheck size={12} /> {ask.data.confidence}
-                </Badge>
-              </div>
-              <p data-testid="text-assistant-answer" className="mt-4 text-base leading-7">
-                {ask.data.answer}
-              </p>
-              <div className="mt-6 border-t border-[hsl(var(--border))] pt-4">
-                <div className="flex items-center gap-2 text-xs font-bold">
-                  <Link2 size={14} className="text-[hsl(var(--primary))]" /> Sources
+          {error && <div className="mt-6 rounded-lg bg-[hsl(var(--destructive)/.1)] px-4 py-3 text-sm text-[hsl(var(--destructive))]">{error}</div>}
+          {thread.length ? (
+            <div className="mt-8 space-y-4">
+              {thread.map((item, threadIndex) => (
+                <div key={`${item.question}-${threadIndex}`} className="rounded-xl bg-[hsl(var(--muted)/.7)] p-5">
+                  <div className="text-xs font-semibold text-[hsl(var(--muted-foreground))]">{item.question}</div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--primary))]">
+                      Answer
+                    </span>
+                    <Badge tone={item.citations.length ? 'teal' : 'gold'}>
+                      <ShieldCheck size={12} /> {item.confidence}
+                    </Badge>
+                  </div>
+                  <p data-testid={threadIndex === 0 ? 'text-assistant-answer' : undefined} className="mt-4 whitespace-pre-line text-base leading-7">
+                    {item.answer}
+                  </p>
+                  <div className="mt-6 border-t border-[hsl(var(--border))] pt-4">
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <Link2 size={14} className="text-[hsl(var(--primary))]" /> Sources
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {item.citations.map((c) => (
+                        <Link
+                          href={`/knowledge/${c.id}`}
+                          key={c.id}
+                          data-testid={`button-source-${c.n - 1}`}
+                          className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2 text-left text-xs font-semibold transition hover:border-[hsl(var(--primary)/.5)]"
+                        >
+                          [{c.n}] {c.title}
+                          <span className="block font-normal text-[hsl(var(--muted-foreground))]">
+                            {c.owner} · verified {c.verifiedAt}
+                          </span>
+                        </Link>
+                      ))}
+                      {item.sources.slice(item.citations.length).map((doc) => (
+                        <Link
+                          href="/documents"
+                          key={doc}
+                          className="rounded-lg border border-dashed border-[hsl(var(--border))] px-3 py-2 text-xs"
+                        >
+                          {doc}
+                        </Link>
+                      ))}
+                      {!item.citations.length && (
+                        <span className="text-xs text-[hsl(var(--muted-foreground))]">No verified sources matched.</span>
+                      )}
+                    </div>
+                    <div className="mt-3 font-mono text-[10px] text-[hsl(var(--muted-foreground))]">
+                      Retrieval: {item.provider}
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {ask.data.sources.map((source, index) => (
-                    <button
-                      key={`${source}-${index}`}
-                      data-testid={`button-source-${index}`}
-                      className="rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-3 py-2 text-left text-xs font-semibold transition hover:border-[hsl(var(--primary)/.5)]"
-                    >
-                      {source}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              ))}
             </div>
           ) : (
             <div className="mt-8 rounded-xl border border-dashed border-[hsl(var(--border))] p-10 text-center">
@@ -138,11 +173,16 @@ export default function AssistantPage() {
         </section>
 
         <aside className="space-y-5">
-          <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(210_24%_17%)] p-6 text-[hsl(42_32%_95%)]">
-            <div className="font-mono text-[10px] uppercase tracking-[.15em] text-[hsl(166_42%_65%)]">
+          <div className="gradient-ink relative overflow-hidden rounded-2xl border border-[hsl(210_20%_28%)] p-6 text-[hsl(42_32%_95%)] shadow-[0_26px_54px_-26px_hsl(212_36%_12%/.95)]">
+            <span
+              className="pointer-events-none absolute -right-14 -top-16 size-44 rounded-full opacity-40 blur-2xl"
+              style={{ background: 'radial-gradient(circle, hsl(43 80% 60% / .5), transparent 70%)' }}
+              aria-hidden
+            />
+            <div className="relative font-mono text-[10px] uppercase tracking-[.15em] text-[hsl(166_50%_68%)]">
               How it works
             </div>
-            <div className="mt-5 space-y-5">
+            <div className="relative mt-5 space-y-5">
               <div className="flex gap-3">
                 <span className="font-mono text-xs text-[hsl(43_66%_63%)]">01</span>
                 <p className="text-sm leading-5 text-[hsl(42_20%_78%)]">

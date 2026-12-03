@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
-import { checkDbConnection } from '@/lib/db';
+import { db } from '@/lib/store';
+import { INTERVIEW_PROVIDER } from '@/lib/interview-engine';
 
 export async function GET() {
-  const dbConnected = await checkDbConnection();
+  const store = db();
   return NextResponse.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
-    database: dbConnected ? 'connected' : 'memory_fallback',
+    database: 'file-store',
+    providers: { interview: INTERVIEW_PROVIDER, retrieval: 'bb-retrieval v1 (lexical, permission-aware)' },
+    counts: { orgs: store.orgs.length, knowledge: store.knowledge.length },
   });
 }

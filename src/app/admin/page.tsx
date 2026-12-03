@@ -16,21 +16,33 @@ import {
 import {
   Badge,
   Button,
+  LoadingRows,
   PageHeader,
 } from '@/components/common';
+import { useListActivity, useListUsers, useResetDemo, useSession, useSetRole } from '@/hooks/use-api';
+import { workspaceRoles } from '@/lib/workflow';
 import { cn } from '@/lib/utils';
 
 type IconType = LucideIcon;
+type Person = { name: string; team: string; role: string };
+
 
 export default function AdminPage() {
   const [tab, setTab] = useState('People');
+  const usersQuery = useListUsers();
+  const session = useSession();
+  const setRole = useSetRole();
+  const reset = useResetDemo();
+  const [adminMsg, setAdminMsg] = useState('');
+  const isAdmin = session.data?.user.role === 'Admin';
+  const [invited, setInvited] = useState<Person[]>([]);
+  const people: (Person & { id?: string; ownedItems?: number })[] = [...(usersQuery.data ?? []), ...invited];
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState('Employee');
+  const [settings, setSettings] = useState([true, true, true]);
   const tabs = ['People', 'Teams', 'Roles', 'Settings', 'Audit log'];
-  const people = [
-    ['Maya Chen', 'Knowledge lead', 'Owner'],
-    ['Jon Bell', 'Platform engineering', 'Editor'],
-    ['Aisha Patel', 'Customer operations', 'Reviewer'],
-    ['Ren Ito', 'Security', 'Viewer'],
-  ];
+  const activityQuery = useListActivity();
 
   return (
     <div>
@@ -42,13 +54,35 @@ export default function AdminPage() {
           <Button
             variant="secondary"
             data-testid="button-invite-user"
-            onClick={() => setTab('People')}
+            onClick={() => {
+              setTab('People');
+              setInviteOpen(true);
+            }}
           >
             <Plus size={16} /> Invite teammate
           </Button>
         }
       />
 
+      {adminMsg && (
+        <div className="mb-4 rounded-lg bg-[hsl(var(--primary)/.1)] px-4 py-3 text-sm text-[hsl(var(--primary))]">{adminMsg}</div>
+      )}
+      {isAdmin && (
+        <div className="mb-4 flex justify-end">
+          <Button
+            variant="ghost"
+            data-testid="button-reset-demo"
+            disabled={reset.isPending}
+            onClick={() => {
+              if (window.confirm('Reset all demo data to the seeded state? Interviews, reviews and transfers you created will be lost.')) {
+                reset.mutate(undefined, { onSuccess: () => setAdminMsg('Demo data reset to the seeded state.') });
+              }
+            }}
+          >
+            Reset demo data
+          </Button>
+        </div>
+      )}
       <div className="flex gap-1 overflow-x-auto border-b border-[hsl(var(--border))]">
         {tabs.map((item) => (
           <button
@@ -68,44 +102,60 @@ export default function AdminPage() {
       </div>
 
       {tab === 'People' && (
-        <div className="mt-5 overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
+        <div className="card-pop mt-5 overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
           <div className="flex items-center justify-between border-b border-[hsl(var(--border))] p-5">
             <div>
               <h2 className="font-bold">Workspace people</h2>
               <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
-                Access is scoped to the knowledge people steward.
+                Roles match the workspace model: Admin, Manager, Reviewer, Employee, Successor, HR.
               </p>
             </div>
             <Badge tone="teal">
-              <UsersRound size={12} /> 4 active
+              <UsersRound size={12} /> {people.length} active
             </Badge>
           </div>
-          {people.map(([name, team, role], index) => (
+          {people.map((person, index) => (
             <div
-              key={name}
+              key={person.name}
               data-testid={`row-admin-person-${index}`}
               className="flex items-center gap-3 border-b border-[hsl(var(--border))] px-5 py-4 last:border-0"
             >
-              <div className="grid size-9 place-items-center rounded-full bg-[hsl(211_21%_26%)] text-xs font-bold text-[hsl(var(--primary-foreground))]">
-                {name
+              <div className="gradient-ink grid size-9 place-items-center rounded-full text-xs font-bold text-[hsl(var(--primary-foreground))] ring-2 ring-[hsl(var(--primary)/.22)]">
+                {person.name
                   .split(' ')
                   .map((part) => part[0])
                   .join('')}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold">{name}</div>
-                <div className="text-xs text-[hsl(var(--muted-foreground))]">{team}</div>
+                <div className="text-sm font-bold">{person.name}</div>
+                <div className="text-xs text-[hsl(var(--muted-foreground))]">{person.team}</div>
               </div>
-              <Badge tone={role === 'Owner' ? 'gold' : role === 'Reviewer' ? 'teal' : 'neutral'}>
-                {role}
-              </Badge>
-              <button
-                aria-label={`More actions for ${name}`}
-                data-testid={`button-more-person-${index}`}
-                className="rounded-lg p-2 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))]"
-              >
-                <MoreHorizontal size={16} />
-              </button>
+              {person.ownedItems !== undefined && (
+                <span className="hidden text-xs text-[hsl(var(--muted-foreground))] sm:inline">{person.ownedItems} items owned</span>
+              )}
+              {person.id && isAdmin ? (
+                <select
+                  aria-label={`Role for ${person.name}`}
+                  data-testid={`select-role-${index}`}
+                  value={person.role}
+                  disabled={setRole.isPending}
+                  onChange={(e) =>
+                    setRole.mutate(
+                      { id: person.id!, role: e.target.value },
+                      { onSuccess: () => setAdminMsg(`${person.name} is now ${e.target.value}.`), onError: (err) => setAdminMsg(err.message) }
+                    )
+                  }
+                  className="h-8 rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-2 text-xs"
+                >
+                  {workspaceRoles.map((role) => (
+                    <option key={role}>{role}</option>
+                  ))}
+                </select>
+              ) : (
+                <Badge tone={person.role === 'Admin' ? 'gold' : person.role === 'Reviewer' ? 'teal' : 'neutral'}>
+                  {person.id ? person.role : `${person.role} · invited`}
+                </Badge>
+              )}
             </div>
           ))}
         </div>
@@ -113,18 +163,18 @@ export default function AdminPage() {
 
       {tab === 'Teams' && (
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {['Platform reliability', 'Customer operations', 'Security & trust'].map(
+          {['Payments platform', 'Customer success', 'Engineering enablement'].map(
             (team, index) => (
               <div
                 key={team}
-                className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5"
+                className="card-pop card-hover rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5"
               >
                 <div className="grid size-10 place-items-center rounded-xl bg-[hsl(var(--primary)/.1)] text-[hsl(var(--primary))]">
                   <UsersRound size={18} />
                 </div>
                 <h2 className="mt-4 font-bold">{team}</h2>
                 <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
-                  {index + 2} people · {index + 4} knowledge areas
+                  {index + 2} people · knowledge area
                 </p>
                 <button
                   data-testid={`button-open-team-${index}`}
@@ -142,15 +192,15 @@ export default function AdminPage() {
       {tab === 'Roles' && (
         <div className="mt-5 grid gap-4 md:grid-cols-3">
           {[
-            ['Owner', 'Can manage workspace, people, and trust decisions.', LockKeyhole],
-            ['Editor', 'Can capture, edit, and connect knowledge.', BookOpen],
-            ['Reviewer', 'Can verify drafts and publish evidence.', ShieldCheck],
+            ['Admin', 'Owns workspace, people, and trust settings.', LockKeyhole],
+            ['Manager', 'Owns areas, transfers, and continuity risk.', BookOpen],
+            ['Reviewer', 'Verifies drafts and publishes evidence.', ShieldCheck],
           ].map(([role, detail, Icon], index) => {
             const RoleIcon = Icon as IconType;
             return (
               <div
                 key={String(role)}
-                className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5"
+                className="card-pop card-hover rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5"
               >
                 <RoleIcon size={18} className="text-[hsl(var(--primary))]" />
                 <h2 className="mt-4 font-bold">{String(role)}</h2>
@@ -172,7 +222,7 @@ export default function AdminPage() {
 
       {tab === 'Settings' && (
         <div className="mt-5 max-w-2xl space-y-4">
-          <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+          <div className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
             <div className="flex items-center gap-3">
               <Settings2 size={18} className="text-[hsl(var(--primary))]" />
               <div>
@@ -194,7 +244,14 @@ export default function AdminPage() {
                 <span>{setting}</span>
                 <input
                   type="checkbox"
-                  defaultChecked={index !== 1}
+                  checked={settings[index]}
+                  onChange={() =>
+                    setSettings((current) =>
+                      current.map((value, settingIndex) =>
+                        settingIndex === index ? !value : value
+                      )
+                    )
+                  }
                   data-testid={`input-setting-${index}`}
                   className="size-4 accent-[hsl(var(--primary))]"
                 />
@@ -205,16 +262,83 @@ export default function AdminPage() {
       )}
 
       {tab === 'Audit log' && (
-        <div className="mt-5 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6">
+        <div className="card-pop mt-5 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6">
           <div className="flex items-center gap-2 font-bold">
             <History size={17} className="text-[hsl(var(--primary))]" /> Audit context
           </div>
           <p className="mt-2 text-sm text-[hsl(var(--muted-foreground))]">
             Trust decisions and ownership changes are retained with their actor, timestamp, and
-            source. Connect the audit feed to populate this view.
+            source.
           </p>
-          <div className="mt-6 rounded-xl bg-[hsl(var(--muted)/.6)] p-5 text-center text-xs text-[hsl(var(--muted-foreground))]">
-            No audit events returned for this workspace.
+          <div className="mt-6 space-y-4">
+            {activityQuery.isLoading ? (
+              <LoadingRows count={3} />
+            ) : activityQuery.data?.length ? (
+              activityQuery.data.map((item) => (
+                <div key={item.id} className="rounded-xl bg-[hsl(var(--muted)/.6)] p-4">
+                  <div className="text-sm font-semibold">{item.title}</div>
+                  <div className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">{item.detail}</div>
+                  <div className="mt-2 font-mono text-[10px] text-[hsl(var(--muted-foreground))]">
+                    {item.time}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-xl bg-[hsl(var(--muted)/.6)] p-5 text-center text-xs text-[hsl(var(--muted-foreground))]">
+                No audit events returned for this workspace.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {inviteOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[hsl(210_24%_17%/.35)] p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[hsl(var(--card))] p-6 shadow-2xl">
+            <h2 className="text-xl font-bold">Invite a teammate</h2>
+            <label className="mt-5 block text-xs font-bold" htmlFor="invite-name">
+              Name
+            </label>
+            <input
+              id="invite-name"
+              data-testid="input-invite-name"
+              value={inviteName}
+              onChange={(event) => setInviteName(event.target.value)}
+              className="mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] px-3 text-sm outline-none"
+            />
+            <label className="mt-4 block text-xs font-bold" htmlFor="invite-role">
+              Role
+            </label>
+            <select
+              id="invite-role"
+              data-testid="select-invite-role"
+              value={inviteRole}
+              onChange={(event) => setInviteRole(event.target.value)}
+              className="mt-2 h-11 w-full rounded-lg border border-[hsl(var(--input))] px-3 text-sm outline-none"
+            >
+              {workspaceRoles.map((role) => (
+                <option key={role}>{role}</option>
+              ))}
+            </select>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setInviteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                data-testid="button-submit-invite"
+                disabled={!inviteName.trim()}
+                onClick={() => {
+                  setInvited((current) => [
+                    ...current,
+                    { name: inviteName.trim(), team: 'Invitation pending', role: inviteRole },
+                  ]);
+                  setInviteName('');
+                  setInviteOpen(false);
+                }}
+              >
+                Add to workspace
+              </Button>
+            </div>
           </div>
         </div>
       )}

@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -45,7 +44,7 @@ export default function KnowledgeDetailPage() {
           </button>
           <div className="grid gap-6 xl:grid-cols-[1fr_330px]">
             <main>
-              <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 sm:p-8">
+              <div className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6 sm:p-8">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={item.status === 'Verified' ? 'teal' : 'gold'}>
                     {item.status === 'Verified' ? <BadgeCheck size={12} /> : <Clock3 size={12} />}
@@ -61,6 +60,29 @@ export default function KnowledgeDetailPage() {
                 <p className="mt-4 max-w-2xl text-sm leading-7 text-[hsl(var(--muted-foreground))]">
                   {item.description}
                 </p>
+                <div className="mt-6 rounded-xl bg-[hsl(var(--muted)/.65)] p-4">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--primary))]">
+                    Playbook context
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-[hsl(var(--muted-foreground))]">
+                    Type {item.type}. Source {item.source || 'Interview capture'}. Next review {item.reviewDate}.
+                    {item.confidentiality === 'Restricted' ? ' Restricted: visible to owner, reviewers, managers and admins only.' : ''}
+                  </p>
+                </div>
+                {([['Steps', item.steps], ['Exceptions & edge cases', item.exceptions], ['People & escalation', item.contacts], ['Open gaps', item.gaps]] as [string, string[]][]).map(
+                  ([label, list]) =>
+                    list.length ? (
+                      <div key={label} className="mt-5">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">{label}</div>
+                        <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm leading-6">
+                          {list.map((x) => <li key={x}>{x}</li>)}
+                        </ol>
+                      </div>
+                    ) : null
+                )}
+                {item.reviewNote && (
+                  <div className="mt-5 rounded-lg bg-[hsl(var(--accent)/.15)] p-3 text-xs">Reviewer note: {item.reviewNote}</div>
+                )}
                 <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[hsl(var(--border))] pt-5">
                   <div className="grid size-8 place-items-center rounded-full bg-[hsl(211_21%_26%)] text-xs font-bold text-[hsl(var(--primary-foreground))]">
                     {item.owner
@@ -82,7 +104,7 @@ export default function KnowledgeDetailPage() {
                 </div>
               </div>
 
-              <div className="mt-5 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6">
+              <div className="card-pop mt-5 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-6">
                 <div className="flex items-center gap-2">
                   <History size={17} className="text-[hsl(var(--primary))]" />
                   <h2 className="font-bold">Provenance & history</h2>
@@ -96,7 +118,7 @@ export default function KnowledgeDetailPage() {
                       <span className="h-14 w-px bg-[hsl(var(--border))]" />
                     </div>
                     <div className="pb-7">
-                      <div className="text-sm font-bold">Verified by {item.owner}</div>
+                      <div className="text-sm font-bold">{item.verifiedBy ? `Verified by ${item.verifiedBy}` : `Status: ${item.status}`}</div>
                       <div className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
                         {item.verifiedAt
                           ? `Confirmed ${item.verifiedAt}`
@@ -115,6 +137,11 @@ export default function KnowledgeDetailPage() {
                       <div className="mt-1 flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
                         <Link2 size={13} /> {item.source || 'Interview capture'}
                       </div>
+                      <div className="mt-3 space-y-1 text-xs text-[hsl(var(--muted-foreground))]">
+                        {item.versions.map((v) => (
+                          <div key={v.version}>v{v.version} · {v.editedBy} · {v.at}</div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -122,7 +149,7 @@ export default function KnowledgeDetailPage() {
             </main>
 
             <aside className="space-y-5">
-              <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+              <div className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">
                     Coverage
@@ -131,9 +158,9 @@ export default function KnowledgeDetailPage() {
                     {item.coverage}%
                   </span>
                 </div>
-                <div className="mt-4 h-2 rounded-full bg-[hsl(var(--muted))]">
+                <div className="mt-4 h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]">
                   <div
-                    className="h-full rounded-full bg-[hsl(var(--primary))]"
+                    className="gradient-primary h-full rounded-full"
                     style={{ width: `${item.coverage}%` }}
                   />
                 </div>
@@ -142,7 +169,7 @@ export default function KnowledgeDetailPage() {
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
+              <div className="card-pop rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5">
                 <div className="flex items-center gap-2 font-bold">
                   <Clock3 size={16} className="text-[hsl(var(--accent-foreground))]" /> Next review
                 </div>
@@ -160,6 +187,24 @@ export default function KnowledgeDetailPage() {
               >
                 <Copy size={15} /> Copy item link
               </Button>
+              {item.status === 'Review' || item.status === 'Draft' ? (
+                <Button
+                  className="w-full"
+                  data-testid="button-open-review-from-item"
+                  onClick={() => router.push('/review')}
+                >
+                  Send to review queue
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  className="w-full"
+                  data-testid="button-plan-transfer-from-item"
+                  onClick={() => router.push('/transfers')}
+                >
+                  Plan a transfer
+                </Button>
+              )}
             </aside>
           </div>
         </>

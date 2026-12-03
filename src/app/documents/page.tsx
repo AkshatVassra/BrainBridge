@@ -17,13 +17,35 @@ import {
   PageHeader,
   QueryMessage,
 } from '@/components/common';
-import { useListDocuments } from '@/hooks/use-api';
+import { useListDocuments, useUploadDocument } from '@/hooks/use-api';
 
 export default function DocumentsPage() {
   const query = useListDocuments();
   const documents = query.data ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const current = documents.find((doc) => doc.id === selected);
+  const upload = useUploadDocument();
+  const [uploadMsg, setUploadMsg] = useState('');
+  const [uploadArea, setUploadArea] = useState('General');
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    upload.mutate(
+      { name: file.name, base64: btoa(binary), sizeBytes: file.size, area: uploadArea },
+      {
+        onSuccess: (doc) =>
+          setUploadMsg(
+            doc.status === 'Indexed'
+              ? `${doc.name} was parsed and indexed.`
+              : `${doc.name} was stored, but no text could be extracted (scanned or encrypted file?).`
+          ),
+        onError: (e) => setUploadMsg(e.message),
+      }
+    );
+  };
 
   return (
     <div>
@@ -47,7 +69,7 @@ export default function DocumentsPage() {
       ) : query.isError ? (
         <QueryMessage error onRetry={() => query.refetch()} />
       ) : documents.length ? (
-        <div className="overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
+        <div className="card-pop overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]">
           <div className="hidden grid-cols-[1.5fr_.65fr_.7fr_.6fr_auto] gap-4 border-b border-[hsl(var(--border))] px-5 py-3 font-mono text-[10px] font-bold uppercase tracking-[.13em] text-[hsl(var(--muted-foreground))] md:grid">
             <span>Document</span>
             <span>Type</span>
@@ -79,10 +101,11 @@ export default function DocumentsPage() {
               <div className="pl-12 md:pl-0">
                 <Badge
                   tone={
-                    doc.status.toLowerCase().includes('process')
-                      ? 'gold'
-                      : doc.status.toLowerCase().includes('error')
+                    doc.status.toLowerCase().includes('fail') ||
+                    doc.status.toLowerCase().includes('error')
                       ? 'red'
+                      : doc.status.toLowerCase().includes('process')
+                      ? 'gold'
                       : 'teal'
                   }
                 >
@@ -164,13 +187,30 @@ export default function DocumentsPage() {
                 <X size={18} />
               </button>
             </div>
-            <div className="mt-7 rounded-xl border-2 border-dashed border-[hsl(var(--border))] p-8 text-center">
+            <label className="mt-6 block text-xs font-bold" htmlFor="upload-area">Knowledge area</label>
+            <input
+              id="upload-area"
+              value={uploadArea}
+              onChange={(e) => setUploadArea(e.target.value)}
+              className="mt-2 h-10 w-full rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] px-3 text-sm"
+            />
+            <label className="mt-4 block cursor-pointer rounded-xl border-2 border-dashed border-[hsl(var(--border))] p-8 text-center hover:bg-[hsl(var(--muted)/.5)]">
               <Database size={25} className="mx-auto text-[hsl(var(--primary))]" />
-              <p className="mt-3 text-sm font-semibold">Document intake is ready</p>
-              <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
-                Connectors can be enabled by an administrator.
+              <p className="mt-3 text-sm font-semibold">
+                {upload.isPending ? 'Uploading and extracting...' : 'Choose a PDF, DOCX, TXT or MD file'}
               </p>
-            </div>
+              <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+                Text is extracted on the server, scoped to your organization, and indexed for the assistant.
+              </p>
+              <input
+                type="file"
+                data-testid="input-upload-document"
+                accept=".pdf,.docx,.txt,.md"
+                className="sr-only"
+                onChange={(e) => onFile(e.target.files?.[0])}
+              />
+            </label>
+            {uploadMsg && <p className="mt-3 text-xs text-[hsl(var(--primary))]">{uploadMsg}</p>}
             <Button
               variant="secondary"
               className="mt-5 w-full"

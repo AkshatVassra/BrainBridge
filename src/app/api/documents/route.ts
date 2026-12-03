@@ -1,7 +1,5 @@
-import { NextResponse } from 'next/server';
-import { getDbDocuments } from '@/lib/db';
+import { body, handle } from '@/lib/auth';
+import { addDocument, listDocuments } from '@/lib/services';
 
-export async function GET() {
-  const documents = await getDbDocuments();
-  return NextResponse.json(documents);
-}
+export const GET = handle((_req, user) => listDocuments(user));
+export const POST = handle(async (req, user) => addDocument(user, await body(req)));

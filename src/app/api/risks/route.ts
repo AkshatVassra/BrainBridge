@@ -1,7 +1,4 @@
-import { NextResponse } from 'next/server';
-import { getDbRisks } from '@/lib/db';
+import { handle } from '@/lib/auth';
+import { computeRisks } from '@/lib/services';
 
-export async function GET() {
-  const risks = await getDbRisks();
-  return NextResponse.json(risks);
-}
+export const GET = handle((_req, user) => computeRisks(user));

@@ -1,172 +1,184 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  Activity,
-  DashboardSummary,
-  Document,
-  KnowledgeItem,
-  Risk,
-  Transfer,
-} from '@/lib/data';
+
+export interface KnowledgeItem {
+  id: string; title: string; type: string; area: string; owner: string; ownerId: string;
+  status: 'Draft' | 'Review' | 'Verified' | 'Outdated' | 'Archived' | 'Rejected';
+  confidentiality: 'Internal' | 'Restricted';
+  updatedAt: string; reviewDate: string | null; coverage: number; description: string;
+  steps: string[]; exceptions: string[]; contacts: string[]; gaps: string[];
+  source?: string | null; sourceInterviewId?: string | null; verifiedAt?: string | null; verifiedBy?: string | null;
+  reviewNote?: string | null; versions: { version: number; editedBy: string; at: string | null }[];
+}
+export interface Risk {
+  id: string; title: string; owner: string; ownerId: string; level: string; score: number; area: string; summary: string;
+  factors: { expertise: number; documentation: number; freshness: number; backup: number };
+  reasons: string[]; itemCount: number; experts: string[];
+}
+export interface TransferTask { id: string; title: string; status: 'Pending' | 'In Progress' | 'Completed'; evidence?: string }
+export interface Transfer {
+  id: string; title: string; area: string; owner: string; ownerId: string; successor: string; successorId: string;
+  status: string; progress: number; due: string | null; taskCount: number; completedTasks: number;
+  tasks: TransferTask[]; readinessNote: string | null; verifiedBy: string | null;
+}
+export interface Document {
+  id: string; name: string; type: string; status: string; size: string; updatedAt: string; linkedItems: number; area: string; preview: string;
+}
+export interface Activity { id: string; title: string; detail: string; time: string; tone: string }
+export interface DashboardSummary {
+  areas: number; items: number; verified: number; criticalRisks: number; activeTransfers: number;
+  healthScore: number; healthDelta: number; reviewCount: number;
+}
+export interface Interview {
+  id: string; area: string; topic: string; mode: string; status: 'In Progress' | 'Completed'; progress: number;
+  coverage: { slot: string; label: string; covered: boolean }[];
+  messages: { role: 'assistant' | 'user'; slot?: string; text: string; at: string }[];
+  currentQuestion: { slot?: string; text: string } | null; knowledgeId: string | null; provider: string; updatedAt: string;
+}
+export interface SessionUser { id: string; name: string; email: string; role: string; team: string }
+export interface Session {
+  user: SessionUser; org: { id: string; name: string; plan: string };
+  demoUsers: { id: string; name: string; role: string; org?: string }[];
+}
+export interface OrgUser extends SessionUser { orgId: string; ownedItems: number }
+export interface AskResult {
+  answer: string; confidence: string; sources: string[]; provider: string;
+  citations: { n: number; id: string; title: string; owner: string; verifiedAt: string | null }[];
+}
+
+async function api<T>(url: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(url, {
+    method: init?.method ?? 'GET',
+    headers: init?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  return data as T;
+}
+
+function useGet<T>(key: unknown[], url: string, enabled = true) {
+  return useQuery({ queryKey: key, queryFn: () => api<T>(url), enabled, staleTime: 15_000 });
+}
 
 export const getGetKnowledgeQueryKey = (id: string) => ['knowledge', id];
 export const getListKnowledgeQueryKey = (params?: { query?: string; status?: string }) => ['knowledge', params];
-export const getListTransfersQueryKey = () => ['transfers'];
-export const getListRisksQueryKey = () => ['risks'];
-export const getDashboardSummaryQueryKey = () => ['dashboard-summary'];
-export const getListDocumentsQueryKey = () => ['documents'];
-export const getListActivityQueryKey = () => ['activity'];
-export const getHealthCheckQueryKey = () => ['health'];
 
-export function useHealthCheck() {
-  return useQuery({
-    queryKey: getHealthCheckQueryKey(),
-    staleTime: 10 * 60 * 1000,
-    gcTime: 15 * 60 * 1000,
-    queryFn: async () => {
-      const res = await fetch('/api/healthz');
-      if (!res.ok) throw new Error('Health check failed');
-      return res.json() as Promise<{ status: string }>;
-    },
-  });
+function useInvalidateAll() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries();
 }
 
-export function useGetDashboardSummary() {
-  return useQuery({
-    queryKey: getDashboardSummaryQueryKey(),
-    queryFn: async () => {
-      const res = await fetch('/api/dashboard/summary');
-      if (!res.ok) throw new Error('Failed to fetch dashboard summary');
-      return res.json() as Promise<DashboardSummary>;
-    },
-  });
-}
-
+export const useHealthCheck = () => useGet<{ status: string; providers?: Record<string, string> }>(['health'], '/api/healthz');
+export const useSession = () => useGet<Session>(['session'], '/api/session');
+export const useGetDashboardSummary = () => useGet<DashboardSummary>(['dashboard-summary'], '/api/dashboard/summary');
 export function useListKnowledge(params?: { query?: string; status?: string }) {
-  return useQuery({
-    queryKey: getListKnowledgeQueryKey(params),
-    queryFn: async () => {
-      const queryParams = new URLSearchParams();
-      if (params?.query) queryParams.set('query', params.query);
-      if (params?.status && params.status !== 'All') queryParams.set('status', params.status);
-      const url = `/api/knowledge${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Failed to fetch knowledge');
-      return res.json() as Promise<KnowledgeItem[]>;
-    },
+  const sp = new URLSearchParams();
+  if (params?.query) sp.set('query', params.query);
+  if (params?.status && params.status !== 'All') sp.set('status', params.status);
+  const qs = sp.toString();
+  return useGet<KnowledgeItem[]>(getListKnowledgeQueryKey(params), `/api/knowledge${qs ? `?${qs}` : ''}`);
+}
+export const useGetKnowledge = (id: string) => useGet<KnowledgeItem>(getGetKnowledgeQueryKey(id), `/api/knowledge/${id}`, Boolean(id));
+export const useListRisks = () => useGet<Risk[]>(['risks'], '/api/risks');
+export const useListTransfers = () => useGet<Transfer[]>(['transfers'], '/api/transfers');
+export const useListDocuments = () => useGet<Document[]>(['documents'], '/api/documents');
+export const useListActivity = () => useGet<Activity[]>(['activity'], '/api/activity');
+export const useListInterviews = () => useGet<Interview[]>(['interviews'], '/api/interviews');
+export const useListUsers = () => useGet<OrgUser[]>(['users'], '/api/users');
+
+export function useSwitchUser() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (userId: string) => api<Session>('/api/session', { method: 'POST', body: { userId } }),
+    onSuccess: invalidate,
   });
 }
 
-export function useGetKnowledge(id: string, options?: { query?: { enabled?: boolean; queryKey?: any[] } }) {
-  return useQuery({
-    queryKey: options?.query?.queryKey ?? getGetKnowledgeQueryKey(id),
-    enabled: options?.query?.enabled ?? Boolean(id),
-    queryFn: async () => {
-      const res = await fetch(`/api/knowledge/${id}`);
-      if (!res.ok) throw new Error('Failed to fetch knowledge item');
-      return res.json() as Promise<KnowledgeItem>;
-    },
-  });
-}
-
-export function useListRisks() {
-  return useQuery({
-    queryKey: getListRisksQueryKey(),
-    queryFn: async () => {
-      const res = await fetch('/api/risks');
-      if (!res.ok) throw new Error('Failed to fetch risks');
-      return res.json() as Promise<Risk[]>;
-    },
-  });
-}
-
-export function useListTransfers() {
-  return useQuery({
-    queryKey: getListTransfersQueryKey(),
-    queryFn: async () => {
-      const res = await fetch('/api/transfers');
-      if (!res.ok) throw new Error('Failed to fetch transfers');
-      return res.json() as Promise<Transfer[]>;
-    },
+export function useReviewKnowledge() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; decision: string; note?: string; title?: string; description?: string; steps?: string[]; exceptions?: string[] }) =>
+      api<KnowledgeItem>(`/api/knowledge/${id}`, { method: 'PATCH', body }),
+    onSuccess: invalidate,
   });
 }
 
 export function useCreateTransfer() {
-  const queryClient = useQueryClient();
+  const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: async ({ data }: { data: { title: string; successor: string } }) => {
-      const res = await fetch('/api/transfers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('Failed to create transfer');
-      return res.json() as Promise<Transfer>;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: getListTransfersQueryKey() });
-      queryClient.invalidateQueries({ queryKey: getDashboardSummaryQueryKey() });
-    },
+    mutationFn: ({ data }: { data: { title: string; successorId?: string; successor?: string; ownerId?: string; area?: string } }) =>
+      api<Transfer>('/api/transfers', { method: 'POST', body: data }),
+    onSuccess: invalidate,
   });
 }
 
-export function useListDocuments() {
-  return useQuery({
-    queryKey: getListDocumentsQueryKey(),
-    queryFn: async () => {
-      const res = await fetch('/api/documents');
-      if (!res.ok) throw new Error('Failed to fetch documents');
-      return res.json() as Promise<Document[]>;
-    },
+export function useUpdateTransferTask() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ transferId, taskId, status, evidence }: { transferId: string; taskId: string; status: string; evidence?: string }) =>
+      api<Transfer>(`/api/transfers/${transferId}/tasks/${taskId}`, { method: 'PATCH', body: { status, evidence } }),
+    onSuccess: invalidate,
   });
 }
 
-export function useListActivity() {
-  return useQuery({
-    queryKey: getListActivityQueryKey(),
-    queryFn: async () => {
-      const res = await fetch('/api/activity');
-      if (!res.ok) throw new Error('Failed to fetch activity');
-      return res.json() as Promise<Activity[]>;
-    },
+export function useVerifyTransfer() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string }) => api<Transfer>(`/api/transfers/${id}/verify`, { method: 'POST', body: { note } }),
+    onSuccess: invalidate,
   });
 }
 
 export function useAskAssistant() {
   return useMutation({
-    mutationFn: async ({ data }: { data: { question: string } }) => {
-      const res = await fetch('/api/assistant/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('Failed to ask assistant');
-      return res.json() as Promise<{
-        answer: string;
-        confidence: string;
-        sources: string[];
-      }>;
-    },
+    mutationFn: ({ data }: { data: { question: string } }) => api<AskResult>('/api/assistant/ask', { method: 'POST', body: data }),
   });
 }
 
 export function useCreateInterview() {
+  const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: async ({ data }: { data: { area: string; mode: string } }) => {
-      const res = await fetch('/api/interviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('Failed to create interview');
-      return res.json() as Promise<{
-        id: string;
-        area: string;
-        mode: string;
-        status: string;
-        progress: number;
-      }>;
-    },
+    mutationFn: ({ data }: { data: { area: string; topic?: string; mode: string } }) =>
+      api<Interview>('/api/interviews', { method: 'POST', body: data }),
+    onSuccess: invalidate,
   });
+}
+
+export function useAnswerInterview() {
+  return useMutation({
+    mutationFn: ({ id, answer }: { id: string; answer: string }) =>
+      api<Interview>(`/api/interviews/${id}/answer`, { method: 'POST', body: { answer } }),
+  });
+}
+
+export function useCompleteInterview() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (id: string) => api<{ interview: Interview; knowledge: KnowledgeItem }>(`/api/interviews/${id}/complete`, { method: 'POST' }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUploadDocument() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: (data: { name: string; text?: string; base64?: string; sizeBytes: number; area?: string }) =>
+      api<Document>('/api/documents', { method: 'POST', body: data }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetRole() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, role }: { id: string; role: string }) => api<OrgUser>(`/api/users/${id}`, { method: 'PATCH', body: { role } }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useResetDemo() {
+  const invalidate = useInvalidateAll();
+  return useMutation({ mutationFn: () => api('/api/admin/reset', { method: 'POST' }), onSuccess: invalidate });
 }
