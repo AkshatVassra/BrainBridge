@@ -123,7 +123,9 @@ export interface StoreShape {
 }
 
 const STORE_VERSION = 2;
-const dataFile = process.env.BRAINBRIDGE_DATA_FILE || path.join(process.cwd(), '.data', 'store.json');
+const dataFile =
+  process.env.BRAINBRIDGE_DATA_FILE ||
+  (process.env.VERCEL ? path.join('/tmp', 'brainbridge-store.json') : path.join(process.cwd(), '.data', 'store.json'));
 
 declare global {
   // eslint-disable-next-line no-var
@@ -149,10 +151,15 @@ function load(): StoreShape {
 
 function persist(data: StoreShape) {
   if (process.env.BRAINBRIDGE_DATA_FILE === ':memory:') return;
-  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  const tmp = `${dataFile}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, dataFile);
+  try {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    const tmp = `${dataFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, dataFile);
+  } catch (err) {
+    // Read-only or ephemeral filesystems: keep serving from memory.
+    console.warn('[BrainBridge] could not persist store:', (err as Error).message);
+  }
 }
 
 export function db(): StoreShape {
