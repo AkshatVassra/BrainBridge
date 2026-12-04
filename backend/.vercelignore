@@ -1,0 +1,6 @@
+.venv
+.pgdata
+__pycache__
+**/__pycache__
+requirements-dev.txt
+.env*

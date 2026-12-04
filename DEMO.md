@@ -39,6 +39,6 @@ Anyone can also **Create an organization** on the sign-in page; they become its 
 ## Likely questions
 - **Is the AI a real LLM?** The interview engine and retrieval are deterministic and provider-free, so the demo never depends on an API key. They sit behind an interface, so an LLM (e.g. Claude) can replace them without changing the business logic. The spec calls for replaceable AI providers.
 - **Where is voice processed?** In the browser (Web Speech API). Voice only produces text, so voice and typed interviews share the same logic.
-- **Data storage?** Organization-scoped data saved in Vercel Blob on the live site (a local file when run locally); the PostgreSQL schema is in `database/migrations`.
+- **Backend and data?** Python **FastAPI** service (`backend/`) on Vercel, with **PostgreSQL (Neon)** and **pgvector**. Every table is scoped by organization; the assistant uses hybrid retrieval (keywords + vector similarity over an HNSW index) and stores the embedding model/version on every chunk. The Next.js site proxies `/api` to FastAPI.
 - **Login security?** Passwords are hashed with scrypt; sessions are signed, HTTP-only cookies; every API call re-checks the user and their organization on the server.
 - **Tests?** `npm test` runs end-to-end API tests: tenant isolation, roles, interview → review → assistant, risk after transfer, documents, handover export.
