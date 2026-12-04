@@ -20,15 +20,15 @@ log = logging.getLogger("brainbridge.ai")
 SLOT_KEYS = [s["key"] for s in SLOTS]
 SLOT_TEXT = "\n".join(f"- {s['key']}: {s['label']}" for s in SLOTS)
 
-GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-2.5-flash", "gemini-flash-latest"] if m]
+GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest"] if m]
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-_working_gemini: str | None = None
+_working_gemini: tuple | None = None
 
 
 def configured() -> str | None:
     """Name of the active provider/model for observability, or None when only the rule engine runs."""
     if os.environ.get("GEMINI_API_KEY"):
-        return f"gemini:{_working_gemini or GEMINI_MODELS[0]}"
+        return f"gemini:{_working_gemini[2] if _working_gemini else GEMINI_MODELS[0]}"
     if os.environ.get("GROQ_API_KEY"):
         return f"groq:{GROQ_MODEL}"
     return None
@@ -45,11 +45,18 @@ def _gemini(system: str, user: str, timeout: float) -> tuple[dict, str] | None:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    models = [_working_gemini] if _working_gemini else GEMINI_MODELS
-    for model in models:
+    # AI Studio keys (AIza...) use generativelanguage; Vertex AI express keys (AQ....) use aiplatform.
+    hosts = [
+        ("studio", "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"),
+        ("vertex", "https://aiplatform.googleapis.com/v1/publishers/google/models/{m}:generateContent"),
+    ]
+    if False:  # AI Studio first for every key; Vertex only as fallback
+        hosts.reverse()
+    combos = [_working_gemini] if _working_gemini else [(h, u, m) for h, u in hosts for m in GEMINI_MODELS]
+    for host, url, model in combos:
         try:
             out = _post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                url.format(m=model),
                 {
                     "systemInstruction": {"parts": [{"text": system}]},
                     "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -59,14 +66,14 @@ def _gemini(system: str, user: str, timeout: float) -> tuple[dict, str] | None:
                 timeout,
             )
             text = out["candidates"][0]["content"]["parts"][0]["text"]
-            _working_gemini = model
+            _working_gemini = (host, url, model)
             return json.loads(text), f"gemini:{model}"
         except urllib.error.HTTPError as e:
-            log.warning("Gemini %s HTTP %s", model, e.code)
-            if e.code != 404:  # wrong model name -> try the next; anything else -> give up on Gemini
+            log.warning("Gemini %s/%s HTTP %s %s", host, model, e.code, e.read()[:300])
+            if e.code not in (400, 401, 403, 404):  # wrong host/model -> try the next combo
                 return None
         except Exception as e:  # timeout, bad JSON, unexpected shape
-            log.warning("Gemini %s failed: %s", model, type(e).__name__)
+            log.warning("Gemini %s/%s failed: %s", host, model, type(e).__name__)
             return None
     return None
 
@@ -142,7 +149,7 @@ def _next_turn(rec: dict, asked: str, answer: str) -> dict | None:
         "\"slot\": \"the slot key your next question targets (prefer an uncovered topic)\", "
         "\"question\": \"your next question\", \"stop\": false}"
     )
-    res = _complete(system, user, timeout=9)
+    res = _complete(system, user, timeout=15)
     if not res:
         return None
     data, provider = res
