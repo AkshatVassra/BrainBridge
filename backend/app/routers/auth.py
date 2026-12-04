@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 
+from .. import ai_provider
 from fastapi import APIRouter, Body, Depends
 from fastapi.responses import JSONResponse
 
@@ -202,7 +203,7 @@ def healthz():
         "storage": "postgresql",
         "database": f"pgvector {ext['extversion'] if ext else 'unavailable'}",
         "providers": {
-            "interview": "bb-rules-engine v1.0",
+            "interview": (f"{ai_provider.configured()} + bb-rules-engine v1.0 fallback" if ai_provider.configured() else "bb-rules-engine v1.0 (no LLM key set)"),
             "retrieval": "bb-hybrid v2 (lexical + pgvector, permission-aware)",
             "embeddings": embeddings.MODEL,
         },

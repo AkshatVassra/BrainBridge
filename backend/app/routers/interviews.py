@@ -7,7 +7,7 @@ import psycopg
 from fastapi import APIRouter, Body, Depends
 from fastapi.responses import JSONResponse
 
-from .. import interview_engine as eng
+from .. import ai_provider, interview_engine as eng
 from ..common import DAY, REVIEWERS, HttpError, User, audit, current_user, new_id, now, relative
 from ..db import all_, jsonb, one, tx
 
@@ -40,6 +40,7 @@ def as_record(conn: psycopg.Connection, row: dict) -> dict:
         "id": row["id"],
         "row": row,
         "topic": row["topic"],
+        "area": row["area"],
         "messages": load_messages(conn, row["id"]),
         "coverage": dict(row["coverage"] or {}),
         "askedSlots": list(row["asked_slots"] or []),
@@ -114,7 +115,7 @@ def create_interview(body: dict = Body(default={}), user: User = Depends(current
         conn.execute(
             """INSERT INTO interviews (id, organization_id, user_id, area, topic, mode, status, coverage, asked_slots, provider, created_at, updated_at)
                VALUES (%s, %s, %s, %s, %s, %s, 'In Progress', %s, %s, %s, %s, %s)""",
-            (iid, user.org_id, user.id, area, topic, mode, jsonb({}), jsonb([first["slot"]]), eng.INTERVIEW_PROVIDER, ts, ts),
+            (iid, user.org_id, user.id, area, topic, mode, jsonb({}), jsonb([first["slot"]]), (f"{ai_provider.configured()} + rules fallback" if ai_provider.configured() else eng.INTERVIEW_PROVIDER), ts, ts),
         )
         _add_message(conn, iid, "assistant", first["slot"], first["text"], ts)
         audit(conn, user.org_id, user.id, "Interview started", f"{user.name} started capturing {topic}", "violet")
@@ -149,7 +150,17 @@ def answer_interview(interview_id: str, body: dict = Body(default={}), user: Use
         msgs.append({"role": "user", "slot": asked, "text": text, "at": iso(ts)})
         for slot in eng.score_answer(asked, text):
             rec["coverage"][slot] = True
-        nxt = eng.next_question(rec, asked, text)
+        # LLM first (validated); deterministic engine whenever the provider is absent, slow or invalid.
+        ai = ai_provider.next_turn(rec, asked, text) if ai_provider.configured() else None
+        if ai:
+            for slot in ai["covered"]:
+                rec["coverage"][slot] = True
+            turns = sum(1 for m in msgs if m["role"] == "assistant")
+            all_covered = all(rec["coverage"].get(k) for k in ai_provider.SLOT_KEYS)
+            nxt = None if (ai["stop"] or all_covered or turns >= eng.MAX_QUESTIONS) else {"slot": ai["slot"], "text": ai["question"]}
+            conn.execute("UPDATE interviews SET provider = %s WHERE id = %s", (f"{ai['provider']} + rules fallback", interview_id))
+        else:
+            nxt = eng.next_question(rec, asked, text)
         if nxt:
             _add_message(conn, interview_id, "assistant", nxt["slot"], nxt["text"], ts)
             rec["askedSlots"].append(nxt["slot"])
@@ -182,6 +193,14 @@ def complete_interview(interview_id: str, user: User = Depends(current_user)):
         if not any(m["role"] == "user" for m in rec["messages"]):
             raise HttpError(422, "Answer at least one question first.")
         ex = eng.extract_knowledge(rec)
+        ai_ex = ai_provider.extract(rec) if ai_provider.configured() else None
+        if ai_ex:
+            # Coverage and gaps stay deterministic (auditable); content comes from the validated LLM extraction.
+            ex.update(
+                title=ai_ex["title"], type=ai_ex["type"], description=ai_ex["description"],
+                steps=ai_ex["steps"] + [f"Tooling: {t}" for t in ai_ex["tools"]],
+                exceptions=ai_ex["exceptions"], contacts=ai_ex["contacts"],
+            )
         ts = now()
         kid = new_id("k")
         conn.execute(
